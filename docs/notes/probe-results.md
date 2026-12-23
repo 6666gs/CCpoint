@@ -19,3 +19,13 @@
 - 面板以 `dock` 方式停在对话旁边。
 - `ccd_window` 的 `open_session_in`（`split`）也能用，会并排打开。暂不采用，因为从总览跳转时更适合直接切过去。
 - `turn.complete` 能拿到回复原文。
+
+## 第二段（2026-12-22，临时装进用户的 Claude，测完已删除）
+
+| 常量 | 取值 | 依据 |
+|---|---|---|
+| `RESTORE_OK` | `true` | 点开休眠的旧会话，不发消息，0.7 秒内 `session.start` 触发，面板 `isPlaced: true` |
+| `HOST_ID_STABLE` | `true` | 旧会话建于 12-07，Claude 于 12-22 16:12 重新启动，编号不变；全部会话的编号都与文件名一致。因此没有再单独做重启测试 |
+| `WORKS_BEFORE_FIRST_MESSAGE` | `false` | 新会话在发出第一条消息之前没有可画的界面（`no-surface`）；发出后约 0.2 秒面板出现。按设计接受 |
+
+要点：`$.ui.open` 返回 `isPlaced: false` 时面板并没有丢，界面接上后会自动画出来，不需要重试。
