@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "ControlCore"),
+        .executableTarget(name: "CCpointControl", dependencies: ["ControlCore"]),
         .testTarget(name: "ControlCoreTests", dependencies: ["ControlCore"]),
     ]
 )
