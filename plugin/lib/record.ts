@@ -135,3 +135,41 @@ export function displayName(record: AutoRecord, why: string): string {
 
   return reason === '' ? record.folder : `${record.folder} · ${reason}`
 }
+
+export const TURN_WORDS: Readonly<Record<LastTurn['reason'], string>> = {
+  answer: '本轮已结束',
+  aborted: '被中断',
+  refusal: '出错',
+  error: '出错',
+}
+
+const MINUTE_MS = 60_000
+const HOUR_MS = 60 * MINUTE_MS
+const DAY_MS = 24 * HOUR_MS
+
+export function agoText(elapsed: number): string {
+  if (elapsed < MINUTE_MS) {
+    return '刚刚'
+  }
+  if (elapsed < HOUR_MS) {
+    return `${Math.floor(elapsed / MINUTE_MS)} 分钟前`
+  }
+
+  return elapsed < 2 * DAY_MS ? `${Math.floor(elapsed / HOUR_MS)} 小时前` : `${Math.floor(elapsed / DAY_MS)} 天前`
+}
+
+// A background command can outlive the turn that started it, so a turn that
+// ended is said to have ended, never that the work is finished.
+export function describeState(record: AutoRecord, now: number): string {
+  if (isStale(record, now)) {
+    return '状态未知'
+  }
+  if (record.status !== 'idle') {
+    return record.status === 'waiting' ? 'Claude 在等你批准或回答' : '正在运行'
+  }
+  if (record.lastTurn === undefined) {
+    return '还没有结果'
+  }
+
+  return `${TURN_WORDS[record.lastTurn.reason]} · ${agoText(now - record.lastTurn.endedAt)}`
+}

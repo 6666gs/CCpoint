@@ -191,8 +191,15 @@ test('列出记录：坏的只计数，不影响其他', async () => {
 
 test('正好读到写了一半的记录，再读一次就好', async () => {
   const { $, put } = fakeEngine()
-  put('/h/.claude/ccpoint/auto/a.json', '{"key"')
-  $.clock.sleep = async () => put('/h/.claude/ccpoint/auto/a.json', JSON.stringify(newRecord('a', '甲', 1)))
+  put('/h/.claude/ccpoint/auto/a.json', JSON.stringify(newRecord('a', '甲', 1)))
+  const { read } = $.fs
+  let isFirst = true
+  $.fs.read = async path => {
+    const text = await read(path)
+    if (!isFirst) return text
+    isFirst = false
+    return text.slice(0, 8)
+  }
   assert.deepEqual(await listRecords($).then(r => [r.records.length, r.unreadable]), [1, 0])
 })
 

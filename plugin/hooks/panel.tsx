@@ -2,9 +2,10 @@ import type { Elements, EngineInterface, On, RenderSurface } from 'claude-code'
 
 import { parseChain } from '../lib/chain.ts'
 import type { Step, StepMark } from '../lib/chain.ts'
-import { excerpt } from '../lib/record.ts'
+import { excerpt, TURN_WORDS } from '../lib/record.ts'
 import type { LastTurn } from '../lib/record.ts'
 import { sessionKey } from './host.ts'
+import { openOverview } from './overview.tsx'
 import {
   currentPanel, fillStep, finishStep, pickStep, rememberClose, resetPanel, setEditing, typeInto,
 } from './panel-state.ts'
@@ -18,12 +19,6 @@ const TITLE = '思维链'
 type Kit = Pick<Elements['desktop'], 'Box' | 'Button' | 'Input' | 'Markdown' | 'Text'>
 
 const SIGNS: Readonly<Record<StepMark, string>> = { none: '', current: '▶', done: '✓' }
-const TURN_WORDS: Readonly<Record<LastTurn['reason'], string>> = {
-  answer: '本轮已结束',
-  aborted: '被中断',
-  refusal: '出错',
-  error: '出错',
-}
 
 let isExpanded = false
 
@@ -144,7 +139,7 @@ function drawSaveFailure(kit: Kit, { saver }: Panel) {
 }
 
 async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface) {
-  const { Box, Text } = kit
+  const { Box, Button, Text } = kit
   const panel = await currentPanel($).catch((error: unknown) => {
     $.ui.log(`CCpoint 读不出思维链：${String(error)}`)
 
@@ -160,6 +155,7 @@ async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface) {
       {panel.saver.state() === 'failed' && drawSaveFailure(kit, panel)}
       {panel.isEditing ? drawEditor($, kit, panel) : drawChain($, kit, surface, panel)}
       {record?.lastTurn !== undefined && drawResult($, kit, record.lastTurn)}
+      <Button key="overview" plain dimColor onPress={() => openOverview($)}>总览</Button>
     </Box>
   )
 }

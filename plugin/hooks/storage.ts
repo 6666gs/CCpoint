@@ -23,7 +23,6 @@ export type Saver = {
 type Versioned = { readonly text: string; readonly version: number }
 
 const MAX_ATTEMPTS = 5
-const HALF_WRITTEN_WAIT_MS = 50
 
 async function folderOf($: Disk, name: 'chains' | 'auto'): Promise<string> {
   const home = await $.env.get('HOME')
@@ -210,13 +209,8 @@ export async function ensureRecord($: Disk, key: string, folder: string, change:
 async function readRecord($: Disk, path: string): Promise<AutoRecord | undefined> {
   const read = async (): Promise<AutoRecord | undefined> =>
     parseRecord(await $.fs.read(path).catch(() => ''))
-  const first = await read()
-  if (first !== undefined) {
-    return first
-  }
-  await $.clock.sleep(HALF_WRITTEN_WAIT_MS)
 
-  return read()
+  return (await read()) ?? read()
 }
 
 export async function loadRecord($: Disk, key: string): Promise<AutoRecord | undefined> {
