@@ -12,7 +12,7 @@ export function fakeEngine({ env = { HOME: '/h' }, now = Date.UTC(2026, 11, 22, 
     env: { get: async name => env[name] },
     clock: { now: async () => control.now, sleep: async () => undefined },
     session: { id: async () => sessionId, cwd: async () => '/w/项目甲' },
-    ui: { toast: text => log.toasts.push(text), log: text => log.logs.push(text) },
+    ui: { toast: text => log.toasts.push(text), log: text => log.logs.push(text), invalidate: () => undefined },
     process: {
       run: async argv => {
         log.runs.push(argv)

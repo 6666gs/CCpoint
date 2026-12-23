@@ -1,7 +1,18 @@
 import type { Register } from 'claude-code'
 
-import { registerTracking } from './tracking.ts'
+import { registerPanel, startPanel } from './panel.tsx'
+import { registerTracking, startTracking } from './tracking.ts'
 
 export const register: Register = on => {
+  // A plugin hooks session.start once, so what each part does then is here.
+  on('session.start', async ($, e, next) => {
+    await startPanel($)
+    const started = await next(e)
+    startTracking($)
+
+    return started
+  })
+
   registerTracking(on)
+  registerPanel(on)
 }

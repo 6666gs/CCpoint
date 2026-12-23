@@ -219,6 +219,12 @@ async function readRecord($: Disk, path: string): Promise<AutoRecord | undefined
   return read()
 }
 
+export async function loadRecord($: Disk, key: string): Promise<AutoRecord | undefined> {
+  const found = await readVersioned($, `${await folderOf($, 'auto')}/${key}.json`)
+
+  return found === undefined ? undefined : parseRecord(found.text)
+}
+
 export async function listRecords(
   $: Disk,
 ): Promise<{ readonly records: readonly AutoRecord[]; readonly unreadable: number }> {

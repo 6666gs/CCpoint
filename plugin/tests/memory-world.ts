@@ -15,7 +15,7 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
     toasts: [] as string[], runs: [] as (readonly string[])[], fills: [] as { text: string; mode?: string }[],
     copies: [] as string[], opened: [] as string[], submits: 0, invalidations: 0, logs: [] as string[],
   }
-  const control = { isFilled: true, isWriteBroken: false, meta: options.meta ?? { title: '题' } }
+  const control = { isFilled: true, isWriteBroken: false, isReadBroken: false, isCopied: true, meta: options.meta ?? { title: '题' } }
   let version = 0
   const put = (path: string, text: string) => { files.set(path, { text, version: (version += 1) }) }
   const missing = (path: string) => ({ deny: `fs call on ${path} failed: ENOENT` })
@@ -34,7 +34,8 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
   on('ui.log', (_, e) => { asked.logs.push(e.text); return { value: undefined } })
   on('ui.open', (_, e) => { asked.opened.push(e.id); return { value: { isPlaced: true } } })
   on('ui.close', () => ({ value: undefined }))
-  on('ui.copy', (_, e) => { asked.copies.push(e.text); return { value: { isCopied: true } } })
+  on('ui.invalidate', (_, e, next) => { asked.invalidations += 1; return next(e) })
+  on('ui.copy', (_, e) => { asked.copies.push(e.text); return { value: control.isCopied ? { isCopied: true } : { isCopied: false, reason: 'refused' } } })
   on('prompt.fill', (_, e) => { asked.fills.push(e); return { isFilled: control.isFilled, text: '', cursor: 0 } })
   on('process.run', (_, e) => {
     asked.runs.push(e.argv)
@@ -44,6 +45,7 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
     value: { isError: false, content: [{ type: 'text', text: JSON.stringify(control.meta) }] },
   }))
   on('fs.stat', (_, e) => {
+    if (control.isReadBroken) return { deny: 'fs call failed: EACCES' }
     const file = files.get(e.path)
     if (file === undefined) return missing(e.path)
     return { value: { kind: 'file', size: 1, mtimeMs: 1, isLink: false, version: file.version } }
