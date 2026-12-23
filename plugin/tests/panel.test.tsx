@@ -197,6 +197,29 @@ test('写完后点一步设为当前，点完成不会自动跳到下一步', as
   await ui.unmount()
 })
 
+// The app keeps on one line a Button's label with no Box around it, and a Text
+// of up to 24 characters with no space in it and no maxLines.
+test('步骤和说明再长也会换行，窄面板里的短句也一样', async ($, on) => {
+  const w = world(on)
+  const long = '如果顶部加盖板，必须用厚包层方案；如果不加盖板，可以用薄包层。'.repeat(4)
+  const short = '首先分析文章内容，仿真复现'
+  w.put(AUTO, written()); w.put(CHAIN, fileOf('理由', `✓ ${long}\n▶ ${short}\n  ${long}`))
+  await $.session.start(START)
+  const ui = await $.ui.mount(PANE)
+  for (const [key, text] of [['step-0', long], ['step-1', short]] as const) {
+    const step = await ui.find({ key })
+    expect(step?.text).toBe(text)
+    expect(step?.children).toEqual([expect.objectContaining({ type: 'Box' })])
+  }
+  const drawn = [...await ui.findAll({ type: 'Text', text: long }), ...await ui.findAll({ type: 'Text', text: short })]
+  expect(drawn).toHaveLength(3)
+  for (const { props } of drawn) {
+    expect(props['wrap']).toBe(undefined)
+    expect(props['maxLines']).toBeGreaterThan(100)
+  }
+  await ui.unmount()
+})
+
 test('填进输入框：只追加，不发送；填不进去就复制', async ($, on) => {
   const w = world(on)
   w.put(AUTO, written()); w.put(CHAIN, fileOf('理由', RAW))

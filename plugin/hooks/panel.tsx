@@ -23,6 +23,9 @@ type Kit = Pick<Elements['desktop'], 'Box' | 'Button' | 'Input' | 'Markdown' | '
 
 const SIGNS: Readonly<Record<StepMark, string>> = { none: '○', current: '▶', done: '✓' }
 
+// Far more than a step takes: it is there to make the text wrap, not to cut it.
+const STEP_MAX_LINES = 1000
+
 let isExpanded = false
 
 export async function openPanel($: EngineInterface): Promise<void> {
@@ -116,6 +119,9 @@ function drawGlance(kit: Kit, { doc }: Panel) {
   return <Text wrap="truncate-end">{glance === '' ? '思维链' : glance}</Text>
 }
 
+// The app keeps two things on one line however narrow the panel: a Button's bare
+// label, unless a Box inside makes it a card, and a Text of up to 24 characters
+// with no space in it, unless it has a maxLines.
 function drawStep($: EngineInterface, kit: Kit, surface: RenderSurface, step: Step) {
   const { Box, Button, Text } = kit
   const isCurrent = step.mark === 'current'
@@ -123,14 +129,14 @@ function drawStep($: EngineInterface, kit: Kit, surface: RenderSurface, step: St
 
   return (
     <Box key={`row-${step.index}`} flexDirection="row" gap="sm" {...frame}>
-      <Box width={2} flexShrink={0}>
+      <Box width={2} flexShrink={0} alignSelf="flex-start">
         <Text bold={isCurrent} dimColor={!isCurrent}>{SIGNS[step.mark]}</Text>
       </Box>
       <Box flexDirection="column" flexGrow={1} gap="xs">
         <Button key={`step-${step.index}`} plain dimColor={step.mark === 'done'} onPress={() => pickStep($, step.index)}>
-          {step.text === '' ? '（空）' : step.text}
+          <Box><Text maxLines={STEP_MAX_LINES}>{step.text === '' ? '（空）' : step.text}</Text></Box>
         </Button>
-        {step.notes.map(note => <Text dimColor>{note}</Text>)}
+        {step.notes.map(note => <Text dimColor maxLines={STEP_MAX_LINES}>{note}</Text>)}
         {isCurrent && (
           <Box flexDirection="row" gap="sm">
             <Button key="done" onPress={() => finishStep($, step.index)}>完成</Button>
