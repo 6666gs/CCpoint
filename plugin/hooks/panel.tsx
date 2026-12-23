@@ -7,15 +7,15 @@ import type { ChainDocument } from '../lib/document.ts'
 import { excerpt, firstLine, panelStatus } from '../lib/record.ts'
 import type { AutoRecord, LastTurn } from '../lib/record.ts'
 import { sessionKey } from './host.ts'
-import { openOverview } from './overview.tsx'
+import { drawOthers } from './overview.tsx'
 import {
   adoptDraft, currentPanel, fieldValues, fillStep, findDraft, finishStep, flushPanel, pickStep, rememberClose, resetPanel, setEditing, typeInto,
 } from './panel-state.ts'
 import type { Draft, Panel } from './panel-state.ts'
+import { PANEL_ID } from './panes.ts'
 import { loadRecord } from './storage.ts'
 import { noteFollowUp, notePanel } from './tracking.ts'
 
-export const PANEL_ID = 'ccpoint-chain'
 const TITLE = '思维链'
 
 type Seat = { readonly isFocused: boolean; readonly placement: string }
@@ -196,7 +196,7 @@ function drawSaveFailure(kit: Kit, { saver }: Panel) {
 }
 
 async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface, seat: Seat) {
-  const { Box, Button, Text } = kit
+  const { Box, Text } = kit
   const panel = await currentPanel($).catch((error: unknown) => {
     $.ui.log(`CCpoint 读不出思维链：${String(error)}`)
 
@@ -211,6 +211,11 @@ async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface, s
   const record = await loadRecord($, panel.key).catch(() => undefined)
   const now = await $.clock.now()
   const draft = panel.isEditing && isEmptyDocument(panel.doc) ? await findDraft($).catch(() => undefined) : undefined
+  const others = await drawOthers($, kit).catch((error: unknown) => {
+    $.ui.log(`CCpoint 没能列出其他会话：${String(error)}`)
+
+    return null
+  })
   const resultTitle = record?.status === 'idle' ? '本轮结果' : '上一轮结果'
 
   return (
@@ -222,7 +227,7 @@ async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface, s
         ? drawEditor($, kit, fieldValues(seat.isFocused) ?? panel.doc)
         : drawChain($, kit, surface, panel)}
       {record?.lastTurn !== undefined && drawResult($, kit, record.lastTurn, resultTitle)}
-      <Button key="overview" plain dimColor onPress={() => openOverview($)}>总览</Button>
+      {others}
     </Box>
   )
 }

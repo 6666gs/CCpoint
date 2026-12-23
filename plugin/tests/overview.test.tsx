@@ -160,3 +160,54 @@ test('没发出去的草稿：写明情况，不给会跳空的按钮', async ($
   expect(await ui.find({ key: 'remove-local_b' })).toBeDefined()
   await ui.unmount()
 })
+
+const PANEL = { ...PANE, requestId: 'ccpoint-chain', props: { ...PANE.props, title: '思维链', placement: 'dock' } } as const
+
+test('面板下方列出其他会话，按处理顺序，点一下就跳过去', async ($, on) => {
+  const w = world(on, { now: NOW })
+  session(w, KEY)
+  four(w)
+  await $.session.start(START)
+  const ui = await $.ui.mount(PANEL)
+  const names = await ui.findAll({ type: 'Button', text: /^会话local_/ })
+  expect(names.map(found => found.text)).toEqual(['会话local_a', '会话local_b', '会话local_c', '会话local_d'])
+  expect(await ui.find({ type: 'Text', text: '待跟进 · 本轮已结束 · 12 分钟前' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '运行中' })).toBeDefined()
+  await ui.press({ key: 'other-local_b' })
+  expect(w.asked.runs).toEqual([['open', 'claude://claude.ai/epitaxy/local_b']])
+  await ui.unmount()
+})
+
+test('面板下方最多列 6 个，其余的到总览里看；没发出去的草稿不列', async ($, on) => {
+  const w = world(on, { now: NOW })
+  session(w, KEY)
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) session(w, `local_c${n}`)
+  session(w, 'local_e', { isDraft: true, status: 'idle' })
+  await $.session.start(START)
+  const ui = await $.ui.mount(PANEL)
+  expect((await ui.findAll({ type: 'Button', text: /^会话local_/ })).length).toBe(6)
+  expect(await ui.find({ key: 'other-local_e' })).toBe(undefined)
+  expect((await ui.find({ key: 'overview' }))?.text).toBe('总览（还有 2 个）')
+  await ui.unmount()
+})
+
+test('没有其他会话时，只留总览按钮', async ($, on) => {
+  const w = world(on, { now: NOW })
+  session(w, KEY)
+  await $.session.start(START)
+  const ui = await $.ui.mount(PANEL)
+  expect(await ui.find({ type: 'Text', text: '其他会话' })).toBe(undefined)
+  expect((await ui.find({ key: 'overview' }))?.text).toBe('总览')
+  await ui.unmount()
+})
+
+test('面板开着时，其他会话的情况每 10 秒更新一次', async ($, on) => {
+  const w = world(on, { now: NOW })
+  session(w, KEY)
+  await $.session.start(START)
+  await w.clock.settle()
+  w.control.panes = ['ccpoint-chain']
+  const before = w.asked.invalidations
+  await w.clock.advance(20_000)
+  expect(w.asked.invalidations).toBe(before + 2)
+})

@@ -4,7 +4,8 @@ import { currentStep } from '../lib/chain.ts'
 import { isEmptyDocument } from '../lib/document.ts'
 import { excerpt } from '../lib/record.ts'
 import { sessionKey, sessionMeta } from './host.ts'
-import { openPanel, PANEL_ID } from './panel.tsx'
+import { openPanel } from './panel.tsx'
+import { PANEL_ID } from './panes.ts'
 import { loadDocument } from './storage.ts'
 
 // One line above the prompt box: the way in while a task has just been sent,

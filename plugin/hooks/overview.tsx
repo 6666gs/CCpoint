@@ -6,11 +6,13 @@ import {
 } from '../lib/record.ts'
 import type { AutoRecord, Group } from '../lib/record.ts'
 import { openSession, sessionKey } from './host.ts'
+import { OVERVIEW_ID, PANEL_ID } from './panes.ts'
 import { listRecords, loadDocument, updateRecord } from './storage.ts'
 import { noteFollowUp } from './tracking.ts'
 
-export const OVERVIEW_ID = 'ccpoint-overview'
 const REFRESH_MS = 10_000
+// The rest is one press away in the overview.
+const OTHERS_SHOWN = 6
 const LINE_LENGTH = 80
 
 const GROUP_TITLES: Readonly<Record<Group, string>> = {
@@ -35,23 +37,16 @@ type Overview = { readonly rows: readonly Row[]; readonly unreadable: number }
 
 let refresh: Timer | undefined
 
-function stopRefresh(): void {
-  refresh?.cancel()
-  refresh = undefined
-}
-
-async function refreshWhileOpen($: EngineInterface): Promise<void> {
-  if ((await $.ui.panes()).some(pane => pane.id === OVERVIEW_ID)) {
+// Other sessions write their own records, so what is drawn of them goes stale
+// by itself: while either pane is open, it is drawn again every ten seconds.
+async function refreshIfOpen($: EngineInterface): Promise<void> {
+  if ((await $.ui.panes()).some(pane => pane.id === OVERVIEW_ID || pane.id === PANEL_ID)) {
     $.ui.invalidate('ui.render')
-  } else {
-    stopRefresh()
   }
 }
 
 export async function openOverview($: EngineInterface): Promise<void> {
   await $.ui.open({ id: OVERVIEW_ID, title: '总览', placement: 'full', focus: true, closeOnEscape: true })
-  stopRefresh()
-  refresh = $.clock.every(REFRESH_MS, () => void refreshWhileOpen($))
 }
 
 async function rowOf($: EngineInterface, record: AutoRecord, here: string, now: number): Promise<Row> {
@@ -150,8 +145,47 @@ function drawOverview($: EngineInterface, kit: Kit, { rows, unreadable }: Overvi
   )
 }
 
+// What each other session is doing, at the foot of a session's own panel.
+function othersLine({ group, state }: Row): string {
+  if (group === 'followUp') {
+    return `${GROUP_TITLES.followUp} · ${state}`
+  }
+
+  return group === 'other' ? state : GROUP_TITLES[group]
+}
+
+function drawOther($: EngineInterface, kit: Kit, row: Row) {
+  const { Box, Button, Text } = kit
+
+  return (
+    <Box key={`other-row-${row.key}`} flexDirection="column">
+      <Button key={`other-${row.key}`} plain onPress={() => openSession($, row.key)}>{row.name}</Button>
+      <Text bold={row.group === 'waiting' || row.group === 'followUp'} dimColor size="footnote">{othersLine(row)}</Text>
+      {row.step !== '' && <Text dimColor size="footnote" wrap="truncate-end">{row.step}</Text>}
+    </Box>
+  )
+}
+
+export async function drawOthers($: EngineInterface, kit: Kit) {
+  const { Box, Button, Text } = kit
+  const { rows } = await loadOverview($)
+  const others = rows.filter(row => !row.isHere && !row.isDraft)
+  const hidden = others.length - OTHERS_SHOWN
+
+  return (
+    <Box flexDirection="column" gap="sm">
+      {others.length > 0 && <Text bold>其他会话</Text>}
+      {others.slice(0, OTHERS_SHOWN).map(row => drawOther($, kit, row))}
+      <Button key="overview" plain dimColor onPress={() => openOverview($)}>
+        {hidden > 0 ? `总览（还有 ${hidden} 个）` : '总览'}
+      </Button>
+    </Box>
+  )
+}
+
 export async function startOverview($: EngineInterface): Promise<void> {
-  stopRefresh()
+  refresh?.cancel()
+  refresh = $.clock.every(REFRESH_MS, () => void refreshIfOpen($))
   await $.command.register({ name: 'chains', description: '总览所有写过思维链的会话', immediate: true })
 }
 
