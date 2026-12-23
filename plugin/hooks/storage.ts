@@ -1,5 +1,6 @@
 import type { EngineInterface, Timer } from 'claude-code'
 
+import { serializeBoard } from '../lib/board.ts'
 import type { Board } from '../lib/board.ts'
 import { parseDocument, serializeDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
@@ -277,5 +278,5 @@ export async function loadShared($: Disk, name: 'board' | 'window'): Promise<Ver
 
 // False where another session got there first: its board is as good as this one.
 export async function saveBoard($: Disk, board: Board, version: number): Promise<boolean> {
-  return (await $.fs.write(`${await rootOf($)}/board.json`, JSON.stringify(board), { ifVersion: version })).isSet
+  return (await $.fs.write(`${await rootOf($)}/board.json`, serializeBoard(board), { ifVersion: version })).isSet
 }

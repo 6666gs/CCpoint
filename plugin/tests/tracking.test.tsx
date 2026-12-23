@@ -79,6 +79,8 @@ test('打开一个中途断掉的会话：算被中断，仍然待跟进', async
 // what the old copy was about to note is lost, but the conversation has it.
 test('一轮刚答完时插件换了新版：从对话里补上结果，不算被中断', async ($, on) => {
   const w = world(on, { now: 9_000_000 })
+  await $.session.start(START)
+  await w.clock.settle()
   w.put(AUTO, written(8_990_000, { status: 'busy', followedUpAt: 8_000_000 }))
   w.control.rows = [
     { role: 'user', text: '跑一下', toolUses: [] },
@@ -91,6 +93,20 @@ test('一轮刚答完时插件换了新版：从对话里补上结果，不算�
   expect(groupOf(w.record(), w.clock.now())).toBe('followUp')
 })
 
+// Reopening a session cut off half way, Claude Code itself closes the open turn
+// with a line of its own, which looks just like an answer.
+test('重启后打开被中断的会话：Claude 自己补的那句话不能当成结果', async ($, on) => {
+  const w = world(on, { now: 9_000_000 })
+  w.put(AUTO, written(8_990_000, { status: 'busy' }))
+  w.control.rows = [
+    { role: 'user', text: '跑一下', toolUses: [] },
+    { role: 'assistant', text: 'No response requested.', toolUses: [] },
+  ]
+  await $.session.start(START)
+  await w.clock.settle()
+  expect(w.record().lastTurn).toEqual({ answer: '', reason: 'aborted', endedAt: 8_990_000 })
+})
+
 test('对话停在半路，或者读不到对话：还是算被中断', async ($, on) => {
   const w = world(on, { now: 9_000_000 })
   const halfway = [
@@ -99,6 +115,8 @@ test('对话停在半路，或者读不到对话：还是算被中断', async ($
     [],
     'broken',
   ]
+  await $.session.start(START)
+  await w.clock.settle()
   for (const rows of halfway) {
     w.put(AUTO, written(8_990_000, { status: 'busy' }))
     w.control.rows = rows as typeof w.control.rows

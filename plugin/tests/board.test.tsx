@@ -128,3 +128,16 @@ test('一次查询卡住了，三十秒后重新来过', async ($, on) => {
   expect(w.asked.lists).toBe(2)
   expect(w.board().rows.length).toBe(2)
 })
+
+test('桌面版突然说不出状态，刚才在等你的会话还在“等你处理”', async ($, on) => {
+  const w = world(on, { now: NOW })
+  app(w)
+  open(w)
+  await $.session.start(START)
+  await w.clock.advance(5_000)
+  w.control.sessions = [listed('local_b', { state: undefined, isRunning: true })]
+  await w.clock.advance(40_000)
+  expect(w.board().updatedAt).toBe(NOW + 45_000)
+  const row = w.board().rows.find((own: { key: string }) => own.key === 'local_b')
+  expect(row.group).toBe('waiting')
+})

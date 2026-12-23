@@ -104,6 +104,12 @@ export function groupOf(record: AutoRecord, now: number): Group {
   return record.lastTurn !== undefined && record.lastTurn.endedAt > followedUpAt ? 'followUp' : 'other'
 }
 
+// Whether the person followed up on a turn since it was cut off, for a record
+// left busy or waiting by a run that is known to be over.
+export function wasSeenTo(record: AutoRecord, now: number): boolean {
+  return groupOf({ ...record, heartbeatAt: Math.min(record.heartbeatAt, now - STALE_MS - 1) }, now) === 'other'
+}
+
 // What a session at rest comes back as when its record was left mid-turn. The
 // turn was cut off, unless `answer` holds what the conversation ended on; either
 // way it waits for the person, if they have not seen to it already.
@@ -111,8 +117,7 @@ export function afterRestart(record: AutoRecord, now: number, answer?: string): 
   if (record.status === 'idle') {
     return record
   }
-  const seenTo = groupOf({ ...record, heartbeatAt: Math.min(record.heartbeatAt, now - STALE_MS - 1) }, now) === 'other'
-  const endedAt = seenTo ? record.heartbeatAt : Math.max(record.heartbeatAt, (record.followedUpAt ?? 0) + 1)
+  const endedAt = wasSeenTo(record, now) ? record.heartbeatAt : Math.max(record.heartbeatAt, (record.followedUpAt ?? 0) + 1)
 
   const lastTurn: LastTurn =
     answer === undefined ? { answer: '', reason: 'aborted', endedAt } : { answer, reason: 'answer', endedAt }

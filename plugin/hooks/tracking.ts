@@ -116,8 +116,21 @@ async function statusNow($: EngineInterface): Promise<AutoRecord['status']> {
   return (await $.session.info()).state?.status ?? 'idle'
 }
 
+// The engine holds this for as long as its process lives: it is there after a
+// reload of the plugin, and gone once the session is opened anew.
+const loaded = { plugin: 'ccpoint', key: 'isLoaded' } as const
+
+async function noteLoad($: EngineInterface): Promise<{ readonly isReload: boolean }> {
+  const { value } = await $.state.get(loaded)
+  await $.state.set(loaded, true)
+
+  return { isReload: value === true }
+}
+
 // What the conversation ends on, when that is an answer and not a turn cut off
-// half way: a tool still to run, or a word from the person, comes after no answer.
+// half way: a tool still to run, or a word from the person, comes after no
+// answer. Only for a reload: opening a conversation cut off half way, Claude
+// Code closes it with a line of its own that looks just like an answer.
 async function finalAnswer($: EngineInterface): Promise<string | undefined> {
   try {
     const rows = await $.session.messages({ last: 1 })
@@ -137,13 +150,14 @@ async function finalAnswer($: EngineInterface): Promise<string | undefined> {
 // moving on meanwhile says the same.
 async function pickUp($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
+  const { isReload } = await noteLoad($)
   if (live.statusAt === 0) {
     live = { ...live, statusAt: now, heartbeatAt: now }
   }
   await inOrder($, () => restoreRecord($))
   const status = await statusNow($)
   if (status === 'idle') {
-    const answer = await finalAnswer($)
+    const answer = isReload ? await finalAnswer($) : undefined
     await note($, record => (live.status === 'idle' ? afterRestart(record, now, answer) : record))
   } else if (live.status === 'idle') {
     await moveTo($, status)

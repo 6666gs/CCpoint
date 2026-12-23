@@ -1,5 +1,6 @@
 {
   "name": "ccpoint",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "types": "./types/index.d.ts",
   "description": "给每个重要会话配一条可以随时改的思维链，并在总览页跟进所有会话"
 }

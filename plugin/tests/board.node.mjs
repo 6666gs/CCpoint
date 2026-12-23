@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { buildBoard, parseSessions, parseWindow } from '../lib/board.ts'
+import { buildBoard, parseBoard, parseSessions, parseWindow, serializeBoard } from '../lib/board.ts'
 import { newRecord } from '../lib/record.ts'
 
 const NOW = Date.UTC(2026, 11, 22, 12)
@@ -14,8 +14,8 @@ const session = (key, fields = {}) => ({
 })
 const record = (key, fields = {}) => ({ ...newRecord(key, '记录夹', NOW - DAY), ...fields })
 const turn = (endedAt, fields = {}) => ({ answer: '跑好了', reason: 'answer', endedAt, ...fields })
-const board = ({ sessions, records = [], docs = [], followed = {} }) =>
-  buildBoard({ sessions, records, docs: new Map(docs), followed, now: NOW })
+const board = ({ sessions, records = [], docs = [], followed = {}, previous = [] }) =>
+  buildBoard({ sessions, records, docs: new Map(docs), followed, previous, now: NOW })
 const only = input => {
   const { rows } = board(input)
   assert.equal(rows.length, 1)
@@ -45,6 +45,8 @@ test('子会话：移到顶层的不算；没有缩进信息时看是谁启动�
   const at = '2026-12-22T11:00:00.000Z'
   const isChild = fields => parseSessions(JSON.stringify({ sessionId: 'local_1', lastActivityAt: at, ...fields }))[0].isChild
   assert.equal(isChild({ state: 'idle', startedBy: 'local_9' }), false)
+  assert.equal(isChild({ state: 'idle', parentSessionId: 'local_9' }), false)
+  assert.equal(isChild({ state: 'idle', parentSessionId: 'local_9', nestedUnder: 'local_9' }), true)
   assert.equal(isChild({ startedBy: 'local_9' }), true)
   assert.equal(isChild({ parentSessionId: 'local_9' }), true)
   assert.equal(isChild({ parentSessionId: 'local_9', detached: true }), false)
@@ -115,8 +117,10 @@ test('桌面版说不出状态时，用插件自己的记录，再不行看有�
   assert.equal(only({ sessions: unknown(), records: [record('local_1', { ...live, status: 'waiting' })] }).group, 'waiting')
   assert.equal(only({ sessions: unknown(), records: [record('local_1', { ...live, status: 'busy' })] }).group, 'busy')
   assert.equal(only({ sessions: unknown(), records: [record('local_1', { lastTurn: turn(NOW - MINUTE) })] }).group, 'followUp')
-  assert.equal(only({ sessions: unknown({ isRunning: true }) }).group, 'busy')
-  assert.equal(only({ sessions: unknown() }).group, 'recent')
+  const running = only({ sessions: unknown({ isRunning: true }) })
+  assert.deepEqual([running.group, running.state], ['busy', '在运行或在等你，暂时分不清'])
+  const quiet = only({ sessions: unknown() })
+  assert.deepEqual([quiet.group, quiet.state], ['recent', '状态未知'])
 })
 
 test('子会话只在等你处理时才列出来', () => {
@@ -193,4 +197,71 @@ test('写出的格式和窗口程序读的样本一致', () => {
   }), null, 1)}\n`
   if (process.env.UPDATE_FIXTURE === '1') writeFileSync(path, text)
   assert.equal(readFileSync(path, 'utf8'), text)
+})
+
+test('列表后面跟着说明文字时，只读列表', () => {
+  const text = `${JSON.stringify([{ sessionId: 'local_1', title: 'a]\n]', lastActivityAt: '2026-12-22T11:00:00.000Z' }], null, 2)}\n\nSome sessions [3] are not listed.`
+  assert.deepEqual(parseSessions(text).map(({ key }) => key), ['local_1'])
+})
+
+test('一轮中途断掉的会话：桌面版说停了，就是待跟进，不能算已跟进', () => {
+  const dead = fields => record('local_1', {
+    status: 'busy', statusAt: NOW - 15 * MINUTE, heartbeatAt: NOW - 10 * MINUTE,
+    followedUpAt: NOW - 15 * MINUTE, lastTurn: turn(NOW - 60 * MINUTE), ...fields,
+  })
+  const standing = (state, fields, followed) => {
+    const row = only({ sessions: [session('local_1', { state })], records: [dead(fields)], followed })
+    return [row.group, row.state, row.at]
+  }
+  assert.deepEqual(standing('idle'), ['followUp', '被中断', NOW - 10 * MINUTE])
+  assert.deepEqual(standing('unread', { lastTurn: undefined }), ['followUp', '被中断', NOW - 10 * MINUTE])
+  assert.deepEqual(standing('idle', { status: 'waiting', heartbeatAt: NOW - MINUTE }), ['followUp', '被中断', NOW - MINUTE])
+  assert.deepEqual(standing(undefined), ['followUp', '状态未知', NOW - 10 * MINUTE])
+  assert.deepEqual(standing('idle', { followedUpAt: NOW - 2 * MINUTE }), ['recent', '已跟进', NOW - 2 * MINUTE])
+  assert.deepEqual(standing('idle', {}, { local_1: NOW - 9 * MINUTE }), ['recent', '已跟进', NOW - 9 * MINUTE])
+})
+
+test('刚开始的一轮，桌面版慢半拍还说空闲，听插件自己的', () => {
+  const started = record('local_1', { status: 'busy', statusAt: NOW - 5_000, heartbeatAt: NOW - 5_000, followedUpAt: NOW - 5_000 })
+  assert.equal(only({ sessions: [session('local_1')], records: [started] }).group, 'busy')
+})
+
+test('桌面版一时说不出状态：刚才知道的先留着', () => {
+  const before = (state, fields) => board({ sessions: [session('local_1', { state, ...fields })] }).rows
+  const blind = (previous, fields = {}, rest = {}) =>
+    only({ sessions: [session('local_1', { state: undefined, ...fields })], previous, ...rest })
+  for (const [state, group] of [['needs_input', 'waiting'], ['failed', 'waiting'], ['unread', 'followUp'], ['working', 'busy']]) {
+    const [known] = before(state)
+    const row = blind([known], { isRunning: state === 'needs_input' })
+    assert.deepEqual([row.group, row.state, row.at, row.knownAt], [group, known.state, known.at, NOW])
+  }
+  const [chained] = board({ sessions: [session('local_1', { state: 'working' })], records: [record('local_1')] }).rows
+  assert.equal(blind([chained], {}, { records: [record('local_1')] }).group, 'busy')
+})
+
+test('桌面版一直说不出状态：没动静的“等你”和“待跟进”不丢，运行中不再相信', () => {
+  const old = (state, fields = {}) => ({ ...board({ sessions: [session('local_1', { state })] }).rows[0], knownAt: NOW - MINUTE, ...fields })
+  const blind = (previous, fields = {}, followed = {}) =>
+    only({ sessions: [session('local_1', { state: undefined, ...fields })], previous: [previous], followed })
+  assert.equal(blind(old('needs_input')).group, 'waiting')
+  assert.equal(blind(old('unread')).group, 'followUp')
+  assert.equal(blind(old('unread'), {}, { local_1: NOW }).group, 'recent')
+  assert.equal(blind(old('needs_input'), { lastActivityAt: NOW }).state, '状态未知')
+  assert.deepEqual([blind(old('working')).group, blind(old('working')).state], ['recent', '状态未知'])
+  assert.equal(blind(old('needs_input')).knownAt, NOW - MINUTE)
+})
+
+test('读回自己写的看板；别的内容不认', () => {
+  const written = board({ sessions: [session('local_1')] })
+  assert.deepEqual(parseBoard(serializeBoard(written)), written)
+  for (const text of ['', '{"upda', '[]', '{"version":2,"updatedAt":1,"rows":[]}', '{"version":1,"rows":[]}', '{"version":1,"updatedAt":1}']) {
+    assert.equal(parseBoard(text), undefined)
+  }
+  assert.deepEqual(parseBoard('{"version":1,"updatedAt":1,"rows":[null,{"key":5}]}').rows, [])
+})
+
+test('被截断的半个表情换掉，不让窗口整份读不了', () => {
+  const text = serializeBoard(board({ sessions: [session('local_1', { title: '题\ud83d' }), session('local_2', { title: '好🚀' })] }))
+  assert.deepEqual(JSON.parse(text).rows.map(row => row.name), ['题\ufffd', '好🚀'])
+  assert.doesNotMatch(text, /\\ud83d/u)
 })

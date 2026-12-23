@@ -1,7 +1,7 @@
 import type { EngineInterface, Timer } from 'claude-code'
 
-import { buildBoard, parseWindow } from '../lib/board.ts'
-import type { Followed } from '../lib/board.ts'
+import { buildBoard, parseBoard, parseWindow } from '../lib/board.ts'
+import type { Board, Followed } from '../lib/board.ts'
 import type { ChainDocument } from '../lib/document.ts'
 import type { AutoRecord } from '../lib/record.ts'
 import { appSessions, sessionKey } from './host.ts'
@@ -23,14 +23,8 @@ let check: Timer | undefined
 let running: Run | undefined
 let hasComplained = false
 
-function isFresh(text: string | undefined, now: number): boolean {
-  try {
-    const age = now - Number((JSON.parse(text ?? 'null') as { updatedAt?: unknown } | null)?.updatedAt)
-
-    return age >= 0 && age < FRESH_MS
-  } catch {
-    return false
-  }
+function isFresh(board: Board | undefined, now: number): boolean {
+  return board !== undefined && now >= board.updatedAt && now - board.updatedAt < FRESH_MS
 }
 
 async function loadDocs($: EngineInterface, records: readonly AutoRecord[]): Promise<ReadonlyMap<string, ChainDocument>> {
@@ -62,7 +56,8 @@ async function publish($: EngineInterface, now: number): Promise<void> {
     return
   }
   const standing = await loadShared($, 'board')
-  if (isFresh(standing?.text, now)) {
+  const before = parseBoard(standing?.text ?? '')
+  if (isFresh(before, now)) {
     return
   }
   const sessions = await appSessions($, await sessionKey($))
@@ -73,7 +68,8 @@ async function publish($: EngineInterface, now: number): Promise<void> {
   const kept = records.filter(record => !record.isRemoved && sessions.some(session => session.key === record.key))
   await takeOverMarks($, kept, window.followed)
   const docs = await loadDocs($, kept)
-  await saveBoard($, buildBoard({ sessions, records, docs, followed: window.followed, now }), standing?.version ?? 0)
+  const board = buildBoard({ sessions, records, docs, followed: window.followed, previous: before?.rows ?? [], now })
+  await saveBoard($, board, standing?.version ?? 0)
   hasComplained = false
 }
 

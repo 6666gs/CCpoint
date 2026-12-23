@@ -15,7 +15,8 @@
    "step": "看效率",
    "stepNumber": 2,
    "stepCount": 3,
-   "answer": "跑好了"
+   "answer": "跑好了",
+   "knownAt": 1797940800000
   },
   {
    "key": "local_2",
@@ -30,7 +31,8 @@
    "step": "",
    "stepNumber": 0,
    "stepCount": 0,
-   "answer": ""
+   "answer": "",
+   "knownAt": 1797940800000
   },
   {
    "key": "local_3",
@@ -45,7 +47,8 @@
    "step": "",
    "stepNumber": 0,
    "stepCount": 0,
-   "answer": ""
+   "answer": "",
+   "knownAt": 1797940800000
   },
   {
    "key": "local_4",
@@ -60,7 +63,8 @@
    "step": "",
    "stepNumber": 0,
    "stepCount": 0,
-   "answer": ""
+   "answer": "",
+   "knownAt": 1797940800000
   }
  ]
 }

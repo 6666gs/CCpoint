@@ -10,7 +10,9 @@ export type SessionMeta = { readonly title?: string; readonly isChild: boolean }
 
 const HOST_KEY = /^local_[0-9a-f-]+$/u
 const PLAIN_KEY = /^[\w-]+$/u
-const SESSIONS_ASKED = 50
+// As many as the app has states for: a session waits however old it is.
+const SESSIONS_ASKED = 500
+const NO_OTHERS = /^No other sessions found/u
 const SESSION_LINK = 'claude://claude.ai/epitaxy/'
 
 // The key names files, so nothing that could be a path gets through. A `claude`
@@ -79,7 +81,12 @@ async function askSessions(
 ): Promise<readonly AppSession[] | undefined> {
   const result = await $.mcp.call('ccd_session_mgmt', tool, args)
 
-  return result.isError ? undefined : parseSessions(result.content[0]?.text ?? '')
+  const text = result.content[0]?.text ?? ''
+  if (result.isError) {
+    return undefined
+  }
+
+  return NO_OTHERS.test(text) ? [] : parseSessions(text)
 }
 
 // The app's list leaves out the session that asks. Undefined unless both

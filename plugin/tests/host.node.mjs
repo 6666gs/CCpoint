@@ -86,7 +86,7 @@ test('全部会话：列表里没有自己，要另外查一次补上', async ()
   assert.deepEqual(sessions.map(({ key, state }) => [key, state]), [[HOST, 'working'], ['local_b', 'idle']])
   assert.deepEqual(log.calls.map(([server, tool, args]) => [server, tool, args]).sort(), [
     ['ccd_session_mgmt', 'get_session', { session_id: HOST }],
-    ['ccd_session_mgmt', 'list_sessions', { limit: 50 }],
+    ['ccd_session_mgmt', 'list_sessions', { limit: 500 }],
   ])
 })
 
@@ -102,4 +102,13 @@ test('全部会话：有一样没查到就整份不要，不能当作没有会�
   }
   control.mcp = async () => ({ isError: false, content: [] })
   assert.equal(await appSessions($, HOST), undefined)
+})
+
+test('只有自己一个会话时，桌面版答的是一句话，不算查询失败', async () => {
+  const { $, control } = fakeEngine()
+  control.mcp = async (_, tool) => ({
+    isError: false,
+    content: [{ type: 'text', text: tool === 'get_session' ? JSON.stringify(listed(HOST)) : 'No other sessions found.\n\nNote.' }],
+  })
+  assert.deepEqual((await appSessions($, HOST)).map(({ key }) => key), [HOST])
 })
