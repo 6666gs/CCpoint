@@ -1,5 +1,6 @@
 import type { EngineInterface, Timer } from 'claude-code'
 
+import type { Board } from '../lib/board.ts'
 import { parseDocument, serializeDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
 import { newRecord, parseRecord } from '../lib/record.ts'
@@ -9,6 +10,9 @@ import type { AutoRecord } from '../lib/record.ts'
 // the person typed:
 //   ~/.claude/ccpoint/chains/<key>.md   the person's words
 //   ~/.claude/ccpoint/auto/<key>.json   what the plugin notes by itself
+// And two for the control window outside the app, each written by one side:
+//   ~/.claude/ccpoint/board.json        every session at a glance, by the plugin
+//   ~/.claude/ccpoint/window.json       that it is open and what it marked, by it
 
 export type Disk = Pick<EngineInterface, 'fs' | 'env' | 'clock' | 'ui'>
 export type SaveState = 'saved' | 'saving' | 'failed'
@@ -25,13 +29,17 @@ type Versioned = { readonly text: string; readonly version: number }
 const MAX_ATTEMPTS = 5
 const RETRY_MS = 5_000
 
-async function folderOf($: Disk, name: 'chains' | 'auto'): Promise<string> {
+async function rootOf($: Pick<Disk, 'env'>): Promise<string> {
   const home = await $.env.get('HOME')
   if (home === undefined || home === '') {
     throw new Error('没有设置 HOME，不知道把思维链存到哪里')
   }
 
-  return `${home.replace(/\/+$/u, '')}/.claude/ccpoint/${name}`
+  return `${home.replace(/\/+$/u, '')}/.claude/ccpoint`
+}
+
+async function folderOf($: Pick<Disk, 'env'>, name: 'chains' | 'auto'): Promise<string> {
+  return `${await rootOf($)}/${name}`
 }
 
 const isMissing = (error: unknown): boolean => /ENOENT/u.test(String(error))
@@ -261,4 +269,13 @@ export async function listRecords(
   const records = read.filter(record => record !== undefined)
 
   return { records, unreadable: read.length - records.length }
+}
+
+export async function loadShared($: Disk, name: 'board' | 'window'): Promise<Versioned | undefined> {
+  return readVersioned($, `${await rootOf($)}/${name}.json`)
+}
+
+// False where another session got there first: its board is as good as this one.
+export async function saveBoard($: Disk, board: Board, version: number): Promise<boolean> {
+  return (await $.fs.write(`${await rootOf($)}/board.json`, JSON.stringify(board), { ifVersion: version })).isSet
 }

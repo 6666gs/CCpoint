@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { folderName, openSession, sessionKey, sessionMeta } from '../hooks/host.ts'
+import { appSessions, folderName, openSession, sessionKey, sessionMeta } from '../hooks/host.ts'
 import { fakeEngine } from './fake-engine.mjs'
 
 const HOST = 'local_733cb01e-c332-4dfe-8493-cd82c886edca'
@@ -68,4 +68,38 @@ test('读不到会话信息时，当作普通会话，没有标题', async () =>
 test('在会话里另外运行的 claude 不冒用外层会话的编号', async () => {
   const { $ } = fakeEngine({ env: { CLAUDE_CODE_HOST_SESSION_ID: HOST, CLAUDE_CODE_CHILD_SESSION: '1' } })
   assert.equal(await sessionKey($), 'cli-1')
+})
+
+const listed = (sessionId, fields = {}) => ({
+  sessionId, title: '题', cwd: '/w/甲', state: 'idle', isRunning: false, lastActivityAt: '2026-12-22T11:00:00.000Z', ...fields,
+})
+const answering = answers => async (_, tool) => {
+  const answer = answers[tool]
+  if (answer instanceof Error) throw answer
+  return { isError: answer === 'refused', content: [{ type: 'text', text: JSON.stringify(answer) }] }
+}
+
+test('全部会话：列表里没有自己，要另外查一次补上', async () => {
+  const { $, control, log } = fakeEngine()
+  control.mcp = answering({ list_sessions: [listed('local_b')], get_session: listed(HOST, { state: 'working' }) })
+  const sessions = await appSessions($, HOST)
+  assert.deepEqual(sessions.map(({ key, state }) => [key, state]), [[HOST, 'working'], ['local_b', 'idle']])
+  assert.deepEqual(log.calls.map(([server, tool, args]) => [server, tool, args]).sort(), [
+    ['ccd_session_mgmt', 'get_session', { session_id: HOST }],
+    ['ccd_session_mgmt', 'list_sessions', { limit: 50 }],
+  ])
+})
+
+test('全部会话：有一样没查到就整份不要，不能当作没有会话', async () => {
+  const { $, control } = fakeEngine()
+  const good = { list_sessions: [listed('local_b')], get_session: listed(HOST) }
+  for (const bad of [
+    { list_sessions: new Error('not connected') }, { get_session: new Error('not connected') },
+    { list_sessions: 'refused' }, { get_session: 'refused' }, { list_sessions: 5 },
+  ]) {
+    control.mcp = answering({ ...good, ...bad })
+    assert.equal(await appSessions($, HOST), undefined)
+  }
+  control.mcp = async () => ({ isError: false, content: [] })
+  assert.equal(await appSessions($, HOST), undefined)
 })

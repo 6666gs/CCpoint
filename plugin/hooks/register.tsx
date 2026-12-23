@@ -1,6 +1,7 @@
 import type { Register } from 'claude-code'
 
 import { registerBand, startBand } from './band.tsx'
+import { startBoard } from './board.ts'
 import { registerOverview, startOverview } from './overview.tsx'
 import { registerPanel, startPanel } from './panel.tsx'
 import { registerTracking, startTracking } from './tracking.ts'
@@ -13,6 +14,7 @@ export const register: Register = on => {
     await startOverview($)
     const started = await next(e)
     startTracking($)
+    startBoard($)
 
     return started
   })

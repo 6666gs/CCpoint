@@ -1,5 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
+import { parseSessions } from '../lib/board.ts'
+import type { AppSession } from '../lib/board.ts'
+
 // What only the desktop app knows about a session: its own id for it, its
 // title, whether another session started it, and how to bring it to the front.
 
@@ -7,6 +10,7 @@ export type SessionMeta = { readonly title?: string; readonly isChild: boolean }
 
 const HOST_KEY = /^local_[0-9a-f-]+$/u
 const PLAIN_KEY = /^[\w-]+$/u
+const SESSIONS_ASKED = 50
 const SESSION_LINK = 'claude://claude.ai/epitaxy/'
 
 // The key names files, so nothing that could be a path gets through. A `claude`
@@ -64,5 +68,34 @@ export async function sessionMeta($: Pick<EngineInterface, 'mcp'>, key: string):
     return result.isError ? { isChild: false } : readMeta(result.content[0]?.text ?? '')
   } catch {
     return { isChild: false }
+  }
+}
+
+type Question = { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
+
+async function askSessions(
+  $: Pick<EngineInterface, 'mcp'>,
+  { tool, args }: Question,
+): Promise<readonly AppSession[] | undefined> {
+  const result = await $.mcp.call('ccd_session_mgmt', tool, args)
+
+  return result.isError ? undefined : parseSessions(result.content[0]?.text ?? '')
+}
+
+// The app's list leaves out the session that asks. Undefined unless both
+// answers came, so that a session is never missing without a word.
+export async function appSessions(
+  $: Pick<EngineInterface, 'mcp'>,
+  here: string,
+): Promise<readonly AppSession[] | undefined> {
+  try {
+    const [own, others] = await Promise.all([
+      askSessions($, { tool: 'get_session', args: { session_id: here } }),
+      askSessions($, { tool: 'list_sessions', args: { limit: SESSIONS_ASKED } }),
+    ])
+
+    return own === undefined || others === undefined ? undefined : [...own, ...others]
+  } catch {
+    return undefined
   }
 }

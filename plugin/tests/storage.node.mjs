@@ -3,7 +3,9 @@ import test from 'node:test'
 
 import { serializeDocument } from '../lib/document.ts'
 import { newRecord } from '../lib/record.ts'
-import { createSaver, ensureRecord, keepPrevious, listRecords, loadDocument, updateRecord } from '../hooks/storage.ts'
+import {
+  createSaver, ensureRecord, keepPrevious, listRecords, loadDocument, loadShared, saveBoard, updateRecord,
+} from '../hooks/storage.ts'
 import { fakeEngine } from './fake-engine.mjs'
 
 const KEY = 'local_a1'
@@ -241,4 +243,16 @@ test('留下上一版', async () => {
   const { $, text } = fakeEngine()
   await keepPrevious($, KEY, doc('很长的上一版'))
   assert.equal(text(PREVIOUS), serializeDocument(doc('很长的上一版')))
+})
+
+test('看板：没有时读不到，写入带版本，别的会话抢先就不写', async () => {
+  const { $, text } = fakeEngine()
+  assert.equal(await loadShared($, 'board'), undefined)
+  const board = updatedAt => ({ version: 1, updatedAt, rows: [] })
+  assert.equal(await saveBoard($, board(1), 0), true)
+  assert.equal(await saveBoard($, board(2), 0), false)
+  const found = await loadShared($, 'board')
+  assert.deepEqual(JSON.parse(found.text), board(1))
+  assert.equal(await saveBoard($, board(3), found.version), true)
+  assert.deepEqual(JSON.parse(text('/h/.claude/ccpoint/board.json')), board(3))
 })

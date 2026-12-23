@@ -5,6 +5,8 @@ import type { On, SessionMessage } from 'claude-code'
 // ids and the app's answers, and a record of what the plugin asked for.
 export const KEY = 'local_a1'
 export const CHAIN = `/h/.claude/ccpoint/chains/${KEY}.md`
+export const BOARD = '/h/.claude/ccpoint/board.json'
+export const WINDOW = '/h/.claude/ccpoint/window.json'
 export const AUTO = `/h/.claude/ccpoint/auto/${KEY}.json`
 
 export type World = ReturnType<typeof world>
@@ -13,9 +15,9 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
   const files = new Map<string, { text: string; version: number }>()
   const asked = {
     toasts: [] as string[], runs: [] as (readonly string[])[], fills: [] as { text: string; mode?: string }[],
-    copies: [] as string[], opened: [] as string[], submits: 0, invalidations: 0, logs: [] as string[],
+    copies: [] as string[], opened: [] as string[], submits: 0, invalidations: 0, lists: 0, logs: [] as string[],
   }
-  const control = { isFilled: true, isWriteBroken: false, isReadBroken: false, isCopied: true, meta: options.meta ?? { title: '题' }, panes: [] as string[], status: 'idle' as 'idle' | 'busy' | 'waiting', isMetaStuck: false, turns: 1, rows: [] as SessionMessage[] | 'broken' }
+  const control = { isFilled: true, isWriteBroken: false, isReadBroken: false, isCopied: true, meta: options.meta ?? { title: '题' }, panes: [] as string[], status: 'idle' as 'idle' | 'busy' | 'waiting', isMetaStuck: false, turns: 1, rows: [] as SessionMessage[] | 'broken', sessions: [] as unknown, isListStuck: false, brokenPath: undefined as string | undefined }
   let version = 0
   const put = (path: string, text: string) => { files.set(path, { text, version: (version += 1) }) }
   const missing = (path: string) => ({ deny: `fs call on ${path} failed: ENOENT` })
@@ -48,7 +50,12 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
     asked.runs.push(e.argv)
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  on('mcp.call', () => {
+  on('mcp.call', (_, e) => {
+    if (e.tool === 'list_sessions') {
+      asked.lists += 1
+      if (control.isListStuck) return new Promise(() => undefined)
+      return { value: { isError: control.sessions === 'broken', content: [{ type: 'text', text: JSON.stringify(control.sessions) }] } }
+    }
     if (control.isMetaStuck) return new Promise(() => undefined)
     return { value: { isError: false, content: [{ type: 'text', text: JSON.stringify(control.meta) }] } }
   })
@@ -59,6 +66,7 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
     return { value: { kind: 'file', size: 1, mtimeMs: 1, isLink: false, version: file.version } }
   })
   on('fs.read', (_, e) => {
+    if (e.path === control.brokenPath) return { deny: 'fs call failed: EACCES' }
     const file = files.get(e.path)
     return file === undefined ? missing(e.path) : { value: file.text }
   })
@@ -78,6 +86,7 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
   return {
     clock, files, put, asked, control,
     text: (path: string) => files.get(path)?.text,
+    board: () => JSON.parse(files.get(BOARD)?.text ?? 'null'),
     record: (key = KEY) => JSON.parse(files.get(`/h/.claude/ccpoint/auto/${key}.json`)?.text ?? 'null'),
   }
 }
