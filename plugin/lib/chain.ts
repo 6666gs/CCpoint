@@ -104,6 +104,12 @@ export function markDone(raw: string, index: number): string {
   return remark(raw, index, (step, at) => (at === index ? 'done' : step.mark))
 }
 
+// A chain just written starts at its first step, unless the person already
+// marked where they are.
+export function markFirst(raw: string): string {
+  return parseChain(raw).some(step => step.mark !== 'none') ? raw : setCurrent(raw, 0)
+}
+
 export function stepPrompt(step: Step): string {
   return [step.text, ...step.notes].join('\n')
 }

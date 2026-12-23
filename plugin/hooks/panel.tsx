@@ -2,17 +2,18 @@ import type { Elements, EngineInterface, On, RenderSurface } from 'claude-code'
 
 import { currentStep, parseChain } from '../lib/chain.ts'
 import type { Step, StepMark } from '../lib/chain.ts'
+import { isEmptyDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
-import { excerpt, firstLine, TURN_WORDS } from '../lib/record.ts'
-import type { LastTurn } from '../lib/record.ts'
+import { excerpt, firstLine, panelStatus } from '../lib/record.ts'
+import type { AutoRecord, LastTurn } from '../lib/record.ts'
 import { sessionKey } from './host.ts'
 import { openOverview } from './overview.tsx'
 import {
-  currentPanel, fieldValues, fillStep, finishStep, flushPanel, pickStep, rememberClose, resetPanel, setEditing, typeInto,
+  adoptDraft, currentPanel, fieldValues, fillStep, findDraft, finishStep, flushPanel, pickStep, rememberClose, resetPanel, setEditing, typeInto,
 } from './panel-state.ts'
-import type { Panel } from './panel-state.ts'
+import type { Draft, Panel } from './panel-state.ts'
 import { loadRecord } from './storage.ts'
-import { notePanel } from './tracking.ts'
+import { noteFollowUp, notePanel } from './tracking.ts'
 
 export const PANEL_ID = 'ccpoint-chain'
 const TITLE = '思维链'
@@ -20,7 +21,7 @@ const TITLE = '思维链'
 type Seat = { readonly isFocused: boolean; readonly placement: string }
 type Kit = Pick<Elements['desktop'], 'Box' | 'Button' | 'Input' | 'Markdown' | 'Text'>
 
-const SIGNS: Readonly<Record<StepMark, string>> = { none: '', current: '▶', done: '✓' }
+const SIGNS: Readonly<Record<StepMark, string>> = { none: '○', current: '▶', done: '✓' }
 
 let isExpanded = false
 
@@ -30,10 +31,36 @@ export async function openPanel($: EngineInterface): Promise<void> {
   $.ui.invalidate('ui.render')
 }
 
-function clockTime(at: number): string {
-  const date = new Date(at)
+async function followUp($: EngineInterface, key: string): Promise<void> {
+  await noteFollowUp($, key)
+  $.ui.invalidate('ui.render')
+}
 
-  return [date.getHours(), date.getMinutes()].map(part => String(part).padStart(2, '0')).join(':')
+function drawStatus($: EngineInterface, kit: Kit, record: AutoRecord, now: number) {
+  const { Box, Button, Text } = kit
+  const { label, detail, needsFollowUp } = panelStatus(record, now)
+
+  return (
+    <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="sm">
+      <Box flexDirection="row" alignItems="center" gap="sm">
+        <Text bold>{label}</Text>
+        {detail !== '' && <Text dimColor>{detail}</Text>}
+      </Box>
+      {needsFollowUp && <Button key="followed" onPress={() => followUp($, record.key)}>标为已跟进</Button>}
+    </Box>
+  )
+}
+
+function drawDraft($: EngineInterface, kit: Kit, draft: Draft) {
+  const { Box, Button, Text } = kit
+  const about = firstLine(draft.doc.why) || firstLine(draft.doc.chain)
+
+  return (
+    <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="sm">
+      <Text dimColor wrap="truncate-end">{`上次写好没发出去的：${excerpt(about, 40)}`}</Text>
+      <Button key="adopt" onPress={() => adoptDraft($, draft)}>拿过来用</Button>
+    </Box>
+  )
 }
 
 // Moving the cursor is a convenience: where the app will not, nothing is lost.
@@ -92,9 +119,10 @@ function drawGlance(kit: Kit, { doc }: Panel) {
 function drawStep($: EngineInterface, kit: Kit, surface: RenderSurface, step: Step) {
   const { Box, Button, Text } = kit
   const isCurrent = step.mark === 'current'
+  const frame = isCurrent ? ({ borderStyle: 'round', borderColor: 'claude', padding: 'sm' } as const) : {}
 
   return (
-    <Box key={`row-${step.index}`} flexDirection="row" gap="sm">
+    <Box key={`row-${step.index}`} flexDirection="row" gap="sm" {...frame}>
       <Box width={2} flexShrink={0}>
         <Text bold={isCurrent} dimColor={!isCurrent}>{SIGNS[step.mark]}</Text>
       </Box>
@@ -117,21 +145,26 @@ function drawStep($: EngineInterface, kit: Kit, surface: RenderSurface, step: St
 function drawChain($: EngineInterface, kit: Kit, surface: RenderSurface, { doc }: Panel) {
   const { Box, Button, Text } = kit
   const steps = parseChain(doc.chain)
+  const current = steps.find(step => step.mark === 'current')
 
   return (
     <Box flexDirection="column" gap="sm">
       <Text bold>为什么做</Text>
       <Text dimColor={doc.why.trim() === ''}>{doc.why.trim() === '' ? '（还没写）' : doc.why}</Text>
       <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Text bold>思维链</Text>
+        <Box flexDirection="row" alignItems="center" gap="sm">
+          <Text bold>思维链</Text>
+          {current !== undefined && <Text dimColor>{`第 ${current.index + 1} 步，共 ${steps.length} 步`}</Text>}
+        </Box>
         <Button key="edit" onPress={() => setEditing($, true)}>编辑</Button>
       </Box>
       {steps.length === 0 ? <Text dimColor>（还没写）</Text> : steps.map(step => drawStep($, kit, surface, step))}
+      {steps.length > 0 && current === undefined && <Text dimColor>点一步，标记现在走到哪</Text>}
     </Box>
   )
 }
 
-function drawResult($: EngineInterface, kit: Kit, turn: LastTurn) {
+function drawResult($: EngineInterface, kit: Kit, turn: LastTurn, title: string) {
   const { Box, Button, Markdown, Text } = kit
   const short = excerpt(turn.answer)
   const hasMore = short !== turn.answer.trim()
@@ -143,7 +176,7 @@ function drawResult($: EngineInterface, kit: Kit, turn: LastTurn) {
   return (
     <Box flexDirection="column" gap="sm">
       <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Text bold>{`本轮结果 · ${clockTime(turn.endedAt)} · ${TURN_WORDS[turn.reason]}`}</Text>
+        <Text bold>{title}</Text>
         {hasMore && <Button key="expand" onPress={toggle}>{isExpanded ? '收起' : '展开'}</Button>}
       </Box>
       {isExpanded && hasMore ? <Markdown text={turn.answer} /> : <Text>{short}</Text>}
@@ -176,14 +209,19 @@ async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface, s
     return drawGlance(kit, panel)
   }
   const record = await loadRecord($, panel.key).catch(() => undefined)
+  const now = await $.clock.now()
+  const draft = panel.isEditing && isEmptyDocument(panel.doc) ? await findDraft($).catch(() => undefined) : undefined
+  const resultTitle = record?.status === 'idle' ? '本轮结果' : '上一轮结果'
 
   return (
     <Box flexDirection="column" gap="md">
+      {record !== undefined && drawStatus($, kit, record, now)}
+      {draft !== undefined && drawDraft($, kit, draft)}
       {panel.saver.state() === 'failed' && drawSaveFailure(kit, panel)}
       {panel.isEditing
         ? drawEditor($, kit, fieldValues(seat.isFocused) ?? panel.doc)
         : drawChain($, kit, surface, panel)}
-      {record?.lastTurn !== undefined && drawResult($, kit, record.lastTurn)}
+      {record?.lastTurn !== undefined && drawResult($, kit, record.lastTurn, resultTitle)}
       <Button key="overview" plain dimColor onPress={() => openOverview($)}>总览</Button>
     </Box>
   )

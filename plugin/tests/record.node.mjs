@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  agoText, describeState, displayName, excerpt, groupOf, isStale, newRecord, parseRecord, sortForOverview, STALE_MS,
+  agoText, describeState, displayName, excerpt, groupOf, isStale, newRecord, panelStatus, parseRecord, sortForOverview, STALE_MS,
 } from '../lib/record.ts'
 
 const NOW = 1_000_000
@@ -104,4 +104,23 @@ test('状态说明：不说“跑完了”，没动静的说状态未知', () =>
   assert.equal(describeState(make({ lastTurn: { ...turn(ago), reason: 'aborted' } }), NOW), '被中断 · 12 分钟前')
   assert.equal(describeState(make({ lastTurn: { ...turn(ago), reason: 'error' } }), NOW), '出错 · 12 分钟前')
   assert.equal(describeState(make(), NOW), '还没有结果')
+})
+
+test('面板上的状态：说明要不要你跟进，时间用几点几分', () => {
+  const ended = { lastTurn: turn(NOW - 5) }
+  const at = new Date(NOW - 5)
+  const time = [at.getHours(), at.getMinutes()].map(n => String(n).padStart(2, '0')).join(':')
+  const status = fields => panelStatus(make(fields), NOW)
+  assert.deepEqual(status(ended), { label: '待跟进', detail: `本轮已结束 ${time}`, needsFollowUp: true })
+  assert.deepEqual(status({ ...ended, followedUpAt: NOW }), { label: '已跟进', detail: `本轮已结束 ${time}`, needsFollowUp: false })
+  assert.deepEqual(status({ status: 'busy' }), { label: '运行中', detail: '', needsFollowUp: false })
+  assert.deepEqual(status({ status: 'waiting' }), { label: '等你处理', detail: 'Claude 在等你批准或回答', needsFollowUp: false })
+  assert.deepEqual(status({ status: 'busy', statusAt: OLD, heartbeatAt: OLD }), { label: '待跟进', detail: '状态未知', needsFollowUp: true })
+  assert.deepEqual(status({}), { label: '还没有结果', detail: '', needsFollowUp: false })
+})
+
+test('草稿标记能存能读，写错类型的读不出来', () => {
+  assert.equal(parseRecord(JSON.stringify(make({ isDraft: true }))).isDraft, true)
+  assert.equal(parseRecord(JSON.stringify(make({ isDraft: 'x' }))), undefined)
+  assert.equal(describeState(make({ isDraft: true }), NOW), '还没发出第一条消息')
 })

@@ -1,10 +1,10 @@
 import type { EngineInterface, RenderSurface } from 'claude-code'
 
-import { markDone, parseChain, setCurrent, stepPrompt } from '../lib/chain.ts'
+import { markDone, markFirst, parseChain, setCurrent, stepPrompt } from '../lib/chain.ts'
 import { isEmptyDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
 import { sessionKey } from './host.ts'
-import { createSaver, keepPrevious, loadDocument } from './storage.ts'
+import { createSaver, keepPrevious, listRecords, loadDocument, updateRecord } from './storage.ts'
 import type { Saver } from './storage.ts'
 import { noteChainEdited, notePanel } from './tracking.ts'
 
@@ -119,7 +119,38 @@ export function setEditing($: EngineInterface, isEditing: boolean): void {
   replacePanel(next)
   shown = undefined
   if (!isEditing) {
-    void noteEdit($, next, true)
+    changeChain($, markFirst)
+  }
+  redraw($)
+}
+
+export type Draft = { readonly key: string; readonly doc: ChainDocument }
+
+// A chain written in a session that was left before its first message. The app
+// has thrown that session away, so an empty panel offers its chain instead.
+export async function findDraft($: EngineInterface): Promise<Draft | undefined> {
+  const { records } = await listRecords($)
+  const drafts = records
+    .filter(record => record.isDraft === true && !record.isRemoved && record.key !== panel?.key)
+    .sort((one, other) => (other.followedUpAt ?? 0) - (one.followedUpAt ?? 0))
+  for (const { key } of drafts) {
+    const { doc } = await loadDocument($, key)
+    if (!isEmptyDocument(doc)) {
+      return { key, doc }
+    }
+  }
+
+  return undefined
+}
+
+export async function adoptDraft($: EngineInterface, draft: Draft): Promise<void> {
+  if (panel !== undefined && isEmptyDocument(panel.doc)) {
+    const next: Panel = { ...panel, doc: draft.doc }
+    replacePanel(next)
+    shown = undefined
+    next.saver.save(next.doc)
+    await noteEdit($, next, true)
+    await updateRecord($, draft.key, record => ({ ...record, isRemoved: true }))
   }
   redraw($)
 }
@@ -147,8 +178,10 @@ function changeChain($: EngineInterface, change: (raw: string) => string): void 
     return
   }
   const next: Panel = { ...panel, doc: { ...panel.doc, chain: change(panel.doc.chain) } }
+  if (!isSame(next.doc, panel.doc)) {
+    next.saver.save(next.doc)
+  }
   replacePanel(next)
-  next.saver.save(next.doc)
   void noteEdit($, next, true)
   redraw($)
 }

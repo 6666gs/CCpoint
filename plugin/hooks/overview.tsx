@@ -29,6 +29,7 @@ type Row = {
   readonly step: string
   readonly state: string
   readonly isHere: boolean
+  readonly isDraft: boolean
 }
 type Overview = { readonly rows: readonly Row[]; readonly unreadable: number }
 
@@ -68,6 +69,7 @@ async function rowOf($: EngineInterface, record: AutoRecord, here: string, now: 
     step: step === undefined ? '' : `▶ ${excerpt(step.text, LINE_LENGTH)}`,
     state: describeState(record, now),
     isHere: record.key === here,
+    isDraft: record.isDraft === true,
   }
 }
 
@@ -115,9 +117,8 @@ function drawRow($: EngineInterface, kit: Kit, row: Row) {
           <Button key={`followed-${row.key}`} onPress={() => followRow($, row.key)}>已跟进</Button>
         )}
         <Button key={`remove-${row.key}`} plain dimColor onPress={() => removeRow($, row.key)}>移出总览</Button>
-        {row.isHere ? (
-          <Text dimColor>当前会话</Text>
-        ) : (
+        {row.isHere && <Text dimColor>当前会话</Text>}
+        {!row.isHere && !row.isDraft && (
           <Button key={`open-${row.key}`} variant="primary" onPress={() => jumpTo($, row.key)}>打开会话</Button>
         )}
       </Box>

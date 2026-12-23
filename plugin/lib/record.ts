@@ -20,6 +20,9 @@ export type AutoRecord = {
   readonly followedUpAt?: number
   readonly isPaneOpen: boolean
   readonly isRemoved: boolean
+  // Written before the session's first message. The app throws such a session
+  // away once the person leaves it, and the chain would go with it.
+  readonly isDraft?: boolean
 }
 
 export type Group = 'waiting' | 'followUp' | 'busy' | 'other'
@@ -46,7 +49,7 @@ type Fields = Readonly<Record<string, unknown>>
 
 const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
-const isOptional = (value: unknown, type: 'string' | 'number'): boolean =>
+const isOptional = (value: unknown, type: 'string' | 'number' | 'boolean'): boolean =>
   value === undefined || typeof value === type
 const isOneOf = (value: unknown, allowed: readonly string[]): boolean =>
   typeof value === 'string' && allowed.includes(value)
@@ -69,6 +72,7 @@ function isRecord(value: unknown): value is AutoRecord {
     isOneOf(value['status'], STATUSES) &&
     isOptional(value['title'], 'string') &&
     isOptional(value['followedUpAt'], 'number') &&
+    isOptional(value['isDraft'], 'boolean') &&
     (value['lastTurn'] === undefined || isLastTurn(value['lastTurn']))
   )
 }
@@ -180,9 +184,42 @@ export function describeState(record: AutoRecord, now: number): string {
   if (record.status !== 'idle') {
     return record.status === 'waiting' ? 'Claude 在等你批准或回答' : '正在运行'
   }
+  if (record.isDraft === true) {
+    return '还没发出第一条消息'
+  }
   if (record.lastTurn === undefined) {
     return '还没有结果'
   }
 
   return `${TURN_WORDS[record.lastTurn.reason]} · ${agoText(now - record.lastTurn.endedAt)}`
+}
+
+export type PanelStatus = { readonly label: string; readonly detail: string; readonly needsFollowUp: boolean }
+
+function clockTime(at: number): string {
+  const date = new Date(at)
+
+  return [date.getHours(), date.getMinutes()].map(part => String(part).padStart(2, '0')).join(':')
+}
+
+// The session's own panel, which is not drawn again every minute: it gives the
+// time of day, where the overview says how long ago.
+export function panelStatus(record: AutoRecord, now: number): PanelStatus {
+  const group = groupOf(record, now)
+  if (group === 'waiting') {
+    return { label: '等你处理', detail: describeState(record, now), needsFollowUp: false }
+  }
+  if (group === 'busy') {
+    return { label: '运行中', detail: '', needsFollowUp: false }
+  }
+  const needsFollowUp = group === 'followUp'
+  if (isStale(record, now)) {
+    return { label: needsFollowUp ? '待跟进' : '已跟进', detail: '状态未知', needsFollowUp }
+  }
+  if (record.lastTurn === undefined) {
+    return { label: '还没有结果', detail: '', needsFollowUp: false }
+  }
+  const detail = `${TURN_WORDS[record.lastTurn.reason]} ${clockTime(record.lastTurn.endedAt)}`
+
+  return { label: needsFollowUp ? '待跟进' : '已跟进', detail, needsFollowUp }
 }

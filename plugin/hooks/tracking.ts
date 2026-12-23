@@ -38,6 +38,10 @@ function note($: EngineInterface, change: Change): Promise<void> {
   return inOrder($, async () => updateRecord($, await sessionKey($), change))
 }
 
+async function isUnsent($: EngineInterface): Promise<true | undefined> {
+  return live.status === 'idle' && (await $.session.turns()) === 0 ? true : undefined
+}
+
 // The time is when the person did it, not when the queue gets to it.
 export async function noteFollowUp($: EngineInterface, key: string): Promise<void> {
   const now = await $.clock.now()
@@ -52,7 +56,8 @@ export async function noteChainEdited($: EngineInterface, key: string, doc: Chai
   const edited: Change = record => ({ ...record, followedUpAt: now, isRemoved: false })
   await inOrder($, async () => {
     if ((await updateRecord($, key, edited)) === undefined && !isEmptyDocument(doc)) {
-      await ensureRecord($, key, await folderName($), record => edited({ ...record, ...live }))
+      const isDraft = await isUnsent($)
+      await ensureRecord($, key, await folderName($), record => edited({ ...record, ...live, isDraft }))
       void noteTitle($)
     }
   })
@@ -77,7 +82,14 @@ async function moveTo($: EngineInterface, status: AutoRecord['status']): Promise
   } else {
     heartbeat ??= $.clock.every(HEARTBEAT_MS, () => void beat($))
   }
-  await note($, record => ({ ...record, status, statusAt: now, heartbeatAt: now }))
+  await note($, record => ({
+    ...record,
+    status,
+    statusAt: now,
+    heartbeatAt: now,
+    isDraft: status === 'idle' ? record.isDraft : undefined,
+  }))
+  $.ui.invalidate('ui.render')
 }
 
 // Asked outside the queue: the app may be slow to answer, or never do.
@@ -93,7 +105,10 @@ async function noteTitle($: EngineInterface): Promise<void> {
 async function restoreRecord($: EngineInterface): Promise<void> {
   const key = await sessionKey($)
   if (!isEmptyDocument((await loadDocument($, key)).doc)) {
-    await ensureRecord($, key, await folderName($), record => record)
+    const isDraft = await isUnsent($)
+    await ensureRecord($, key, await folderName($), record =>
+      record.lastTurn === undefined ? { ...record, isDraft } : record,
+    )
   }
 }
 
@@ -106,6 +121,9 @@ async function statusNow($: EngineInterface): Promise<AutoRecord['status']> {
 // turn; `live` moving on meanwhile says the same.
 async function pickUp($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
+  if (live.statusAt === 0) {
+    live = { ...live, statusAt: now, heartbeatAt: now }
+  }
   await inOrder($, () => restoreRecord($))
   const status = await statusNow($)
   if (status === 'idle') {
@@ -126,7 +144,7 @@ export function startTracking($: EngineInterface): void {
 
 async function noteTurn($: EngineInterface, lastTurn: LastTurn): Promise<void> {
   live = { ...live, lastTurn }
-  await note($, record => ({ ...record, lastTurn }))
+  await note($, record => ({ ...record, lastTurn, isDraft: undefined }))
   $.ui.invalidate('ui.render')
   await noteTitle($)
 }

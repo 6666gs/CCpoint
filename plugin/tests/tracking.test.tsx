@@ -143,3 +143,16 @@ test('记录写不进去时，对话照常进行', async ($, on) => {
   await w.clock.settle()
   expect(w.asked.logs.length).toBeGreaterThan(0)
 })
+
+test('发第一条消息之前写的是草稿，开始运行后就不是了', async ($, on) => {
+  const w = world(on)
+  w.put(CHAIN, '# 为什么做\n\n甲\n\n# 思维链\n\n一\n')
+  w.control.turns = 0
+  await $.session.start(START)
+  await w.clock.settle()
+  expect(w.record().isDraft).toBe(true)
+  expect(w.record().statusAt).toBe(w.clock.now())
+  await $.session.state({ status: 'busy' })
+  await w.clock.settle()
+  expect(w.record().isDraft).toBe(undefined)
+})

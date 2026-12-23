@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { currentStep, markDone, parseChain, setCurrent, stepPrompt } from '../lib/chain.ts'
+import { currentStep, markDone, markFirst, parseChain, setCurrent, stepPrompt } from '../lib/chain.ts'
 
 const RAW = '✓ 先扫参数\n▶ 看效率\n  高于预期 → 做公差分析\n  低于预期 → 换结构\n整理成图'
 
@@ -77,4 +77,14 @@ test('序号越界时原样返回', () => {
 
 test('填进输入框的文字不含符号', () => {
   assert.equal(stepPrompt(parseChain(RAW)[1]), '看效率\n高于预期 → 做公差分析\n低于预期 → 换结构')
+})
+
+test('一个符号都没有时，第一步就是当前步骤', () => {
+  assert.equal(markFirst('一\n  注\n二'), '▶ 一\n  注\n二')
+})
+
+test('已经有符号，或者没有步骤时，不动文字', () => {
+  for (const raw of ['✓ 一\n二', '一\n▶ 二', '', '\n']) {
+    assert.equal(markFirst(raw), raw)
+  }
 })

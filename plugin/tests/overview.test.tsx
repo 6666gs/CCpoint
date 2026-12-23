@@ -149,3 +149,14 @@ test('从面板也能打开总览', async ($, on) => {
   expect(w.asked.opened).toContain('ccpoint-overview')
   await ui.unmount()
 })
+
+test('没发出去的草稿：写明情况，不给会跳空的按钮', async ($, on) => {
+  const w = world(on, { now: NOW })
+  session(w, 'local_b', { isDraft: true, title: undefined })
+  await $.session.start(START)
+  const ui = await $.ui.mount(PANE)
+  expect(await ui.find({ type: 'Text', text: '还没发出第一条消息' })).toBeDefined()
+  expect(await ui.find({ key: 'open-local_b' })).toBe(undefined)
+  expect(await ui.find({ key: 'remove-local_b' })).toBeDefined()
+  await ui.unmount()
+})
