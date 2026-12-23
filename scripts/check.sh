@@ -15,6 +15,6 @@ echo '== 插件测试'
 if ls plugin/tests/*.test.tsx >/dev/null 2>&1; then "$CLAUDE" plugin test plugin; else echo '（还没有）'; fi
 
 echo '== 纯函数测试'
-node --test --experimental-test-coverage --test-coverage-include='plugin/lib/**' \
+node --test --experimental-test-coverage --test-coverage-include='plugin/lib/**' --test-coverage-include='plugin/hooks/{storage,host}.ts' \
   --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 \
   plugin/tests/*.node.mjs
