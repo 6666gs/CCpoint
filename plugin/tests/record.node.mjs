@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+  displayName, excerpt, groupOf, isStale, newRecord, parseRecord, sortForOverview, STALE_MS,
+} from '../lib/record.ts'
+
+const NOW = 1_000_000
+const make = (fields = {}) => ({ ...newRecord('local_a', '项目甲', NOW), ...fields })
+const turn = endedAt => ({ answer: '好了', reason: 'answer', endedAt })
+
+test('新记录从空闲开始', () => {
+  assert.deepEqual(newRecord('k', '夹', NOW), {
+    key: 'k', folder: '夹', status: 'idle', statusAt: NOW, heartbeatAt: NOW,
+    isPaneOpen: true, isBandDismissed: false, isRemoved: false,
+  })
+})
+
+const OLD = NOW - STALE_MS - 1
+for (const [name, fields, group] of [
+  ['等你批准', { status: 'waiting' }, 'waiting'],
+  ['正在跑', { status: 'busy' }, 'busy'],
+  ['显示在跑但很久没动静', { status: 'busy', statusAt: OLD, heartbeatAt: OLD }, 'followUp'],
+  ['等你批准但很久没动静', { status: 'waiting', statusAt: OLD, heartbeatAt: OLD }, 'followUp'],
+  ['没动静，但你已跟进', { status: 'busy', statusAt: OLD, heartbeatAt: OLD, followedUpAt: OLD + 1 }, 'other'],
+  ['一轮结束后没跟进', { lastTurn: turn(NOW - 5), followedUpAt: NOW - 9 }, 'followUp'],
+  ['一轮结束，从没跟进过', { lastTurn: turn(NOW - 5) }, 'followUp'],
+  ['一轮结束后跟进了', { lastTurn: turn(NOW - 9), followedUpAt: NOW - 5 }, 'other'],
+  ['还没跑过', {}, 'other'],
+]) {
+  test(`分组：${name} → ${group}`, () => assert.equal(groupOf(make(fields), NOW), group))
+}
+
+test('空闲的会话不会过期，刚好到时限也不算', () => {
+  assert.equal(isStale(make({ heartbeatAt: 0 }), NOW), false)
+  assert.equal(isStale(make({ status: 'busy', heartbeatAt: NOW - STALE_MS }), NOW), false)
+  assert.equal(isStale(make({ status: 'busy', heartbeatAt: OLD }), NOW), true)
+})
+
+test('排序：先按组，组内最近的在前，移出的不出现，不改原数组', () => {
+  const records = [
+    make({ key: '其他' }),
+    make({ key: '跟进-早', lastTurn: turn(NOW - 90) }),
+    make({ key: '在跑', status: 'busy' }),
+    make({ key: '移出', status: 'waiting', isRemoved: true }),
+    make({ key: '跟进-晚', lastTurn: turn(NOW - 10) }),
+    make({ key: '等你', status: 'waiting' }),
+  ]
+  const before = records.map(r => r.key)
+  assert.deepEqual(sortForOverview(records, NOW).map(r => r.key), ['等你', '跟进-晚', '跟进-早', '在跑', '其他'])
+  assert.deepEqual(records.map(r => r.key), before)
+})
+
+test('记录存盘再读回不变', () => {
+  const record = make({ title: '题', lastTurn: turn(3), followedUpAt: 4 })
+  assert.deepEqual(parseRecord(JSON.stringify(record)), record)
+})
+
+test('损坏或字段不对的记录读不出来', () => {
+  for (const raw of [
+    '{坏的', '', 'null', '[]', '{"key":1}',
+    JSON.stringify(make({ status: 'x' })),
+    JSON.stringify(make({ heartbeatAt: '1' })),
+    JSON.stringify(make({ isRemoved: 'no' })),
+    JSON.stringify(make({ lastTurn: { answer: 1 } })),
+    JSON.stringify(make({ lastTurn: { answer: '', reason: 'x', endedAt: 1 } })),
+    JSON.stringify(make({ title: 5 })),
+    JSON.stringify(make({ followedUpAt: 'x' })),
+  ]) {
+    assert.equal(parseRecord(raw), undefined, raw)
+  }
+})
+
+test('摘录：默认 300 个字符，超出加省略号，不切断 emoji', () => {
+  const long = excerpt('长'.repeat(301))
+  assert.equal(long.length, 301)
+  assert.ok(long.endsWith('…'))
+  assert.equal(excerpt('长'.repeat(300)), '长'.repeat(300))
+  assert.equal(excerpt(' 短 \n'), '短')
+  assert.equal(excerpt('🙂'.repeat(5), 3), '🙂🙂🙂…')
+})
+
+test('名称：有标题用标题，否则用文件夹加为什么做的第一行', () => {
+  assert.equal(displayName(make({ title: '扫参数' }), '理由'), '扫参数')
+  assert.equal(displayName(make(), '\n确认方案\n第二行'), '项目甲 · 确认方案')
+  assert.equal(displayName(make(), '  '), '项目甲')
+})
