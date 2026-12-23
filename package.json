@@ -1,0 +1,6 @@
+{
+  "name": "ccpoint",
+  "private": true,
+  "type": "module",
+  "scripts": { "check": "scripts/check.sh" }
+}

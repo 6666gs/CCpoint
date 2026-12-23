@@ -1,0 +1,108 @@
+// The chain is plain text the person owns. A line at the margin is a step, an
+// indented line belongs to the step above it, and a step's progress is the
+// sign it starts with. Nothing else is kept anywhere, so editing, reordering
+// or pasting text can never put the progress out of step with the words.
+
+export type StepMark = 'none' | 'current' | 'done'
+
+export type Step = {
+  readonly index: number
+  readonly mark: StepMark
+  readonly text: string
+  readonly notes: readonly string[]
+}
+
+type StepLine = {
+  readonly line: number
+  readonly indent: string
+  readonly mark: StepMark
+  readonly text: string
+}
+
+const SIGN: Readonly<Record<StepMark, string>> = { none: '', current: '▶ ', done: '✓ ' }
+// ✔ and the emoji forms are what input methods and the emoji panel type.
+const SIGN_PATTERN = /^([▶✓✔])[\uFE0E\uFE0F]?\s*/u
+// \s covers the full-width space (U+3000) Chinese input methods type.
+const INDENT_PATTERN = /^\s*/u
+
+function readStepLine(raw: string, line: number): StepLine {
+  const indent = INDENT_PATTERN.exec(raw)?.[0] ?? ''
+  const body = raw.slice(indent.length)
+  const sign = SIGN_PATTERN.exec(body)
+  if (sign === null) {
+    return { line, indent, mark: 'none', text: body.trimEnd() }
+  }
+
+  return {
+    line,
+    indent,
+    mark: sign[1] === '▶' ? 'current' : 'done',
+    text: body.slice(sign[0].length).trimEnd(),
+  }
+}
+
+function isStepLine(raw: string, isFirst: boolean): boolean {
+  return raw.trim() !== '' && (isFirst || !/^\s/u.test(raw))
+}
+
+function stepLinesOf(lines: readonly string[]): readonly StepLine[] {
+  const first = lines.findIndex(raw => raw.trim() !== '')
+
+  return lines.flatMap((raw, line) =>
+    isStepLine(raw, line === first) ? [readStepLine(raw, line)] : [],
+  )
+}
+
+export function parseChain(raw: string): readonly Step[] {
+  const lines = raw.split('\n')
+  const stepLines = stepLinesOf(lines)
+
+  return stepLines.map((step, index) => ({
+    index,
+    mark: step.mark,
+    text: step.text,
+    notes: lines
+      .slice(step.line + 1, stepLines[index + 1]?.line)
+      .map(note => note.trim())
+      .filter(note => note !== ''),
+  }))
+}
+
+export function currentStep(raw: string): Step | undefined {
+  return parseChain(raw).find(step => step.mark === 'current')
+}
+
+function remark(raw: string, index: number, markOf: (step: StepLine, at: number) => StepMark): string {
+  const lines = raw.split('\n')
+  const stepLines = stepLinesOf(lines)
+  if (stepLines[index] === undefined) {
+    return raw
+  }
+  const changed = new Map(
+    stepLines.flatMap((step, at) => {
+      const mark = markOf(step, at)
+
+      return mark === step.mark ? [] : [[step.line, `${step.indent}${SIGN[mark]}${step.text}`] as const]
+    }),
+  )
+
+  return lines.map((line, at) => changed.get(at) ?? line).join('\n')
+}
+
+export function setCurrent(raw: string, index: number): string {
+  return remark(raw, index, (step, at) => {
+    if (at === index) {
+      return 'current'
+    }
+
+    return step.mark === 'current' ? 'none' : step.mark
+  })
+}
+
+export function markDone(raw: string, index: number): string {
+  return remark(raw, index, (step, at) => (at === index ? 'done' : step.mark))
+}
+
+export function stepPrompt(step: Step): string {
+  return [step.text, ...step.notes].join('\n')
+}
