@@ -3,8 +3,9 @@ import type { EngineInterface, Timer } from 'claude-code'
 import { buildBoard, parseBoard, parseWindow } from '../lib/board.ts'
 import type { Board, Followed } from '../lib/board.ts'
 import type { ChainDocument } from '../lib/document.ts'
+import { groupOf, sortForOverview } from '../lib/record.ts'
 import type { AutoRecord } from '../lib/record.ts'
-import { appSessions, sessionKey } from './host.ts'
+import { appSessions, askAnew, sessionKey } from './host.ts'
 import { listRecords, loadDocument, loadShared, saveBoard, updateRecord } from './storage.ts'
 
 // Keeps the board fresh for the control window. Every session's plugin looks
@@ -60,11 +61,12 @@ async function publish($: EngineInterface, now: number): Promise<void> {
   if (isFresh(before, now)) {
     return
   }
-  const sessions = await appSessions($, await sessionKey($))
+  const { records } = await listRecords($)
+  const unsettled = sortForOverview(records, now).filter(record => !record.isDraft && groupOf(record, now) !== 'other')
+  const sessions = await appSessions($, await sessionKey($), unsettled.map(({ key }) => key))
   if (sessions === undefined) {
     throw new Error('桌面版没有给出会话列表')
   }
-  const { records } = await listRecords($)
   const kept = records.filter(record => !record.isRemoved && sessions.some(session => session.key === record.key))
   await takeOverMarks($, kept, window.followed)
   const docs = await loadDocs($, kept)
@@ -99,6 +101,7 @@ async function look($: EngineInterface): Promise<void> {
 export function startBoard($: EngineInterface): void {
   running = undefined
   hasComplained = false
+  askAnew()
   check?.cancel()
   check = $.clock.every(CHECK_MS, () => void look($))
 }

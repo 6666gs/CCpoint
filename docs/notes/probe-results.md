@@ -35,3 +35,10 @@
 - 切到别的会话再切回来，正在编辑的文字还在。
 - 更正 `WORKS_BEFORE_FIRST_MESSAGE`：用户在还没发消息的新会话里写成了思维链，所以那时面板是能用的。之前“发出后才出现”的结论不成立。
 - 没发消息就离开的新会话会被 Claude 丢弃（日志：`prewarm … discarded`），编号随之失效。直接在里面发出第一条消息，编号则保持不变。
+
+## 总控窗口开发时的实测（2026-12-22）
+
+- 插件文件夹改动后，空闲的会话约一分钟内自动换上新版；正在运行的等这一轮结束。
+- 从插件调用 `ccd_session_mgmt.list_sessions`：`limit: 50` 返回约 3.2 万字，正常；`limit: 500`（383 个会话，24 万字）被 Claude Code 拒绝，内容换成 `Error: result (…) exceeds maximum allowed tokens`，`isError` 仍是 `false`，并且**每次都在该会话的 `tool-results/` 里存一个全文文件**。类型文档写的是“长的也整份返回”，与实测不符；在隔离环境里用假服务器也不会触发。
+- 重新打开一个中途断掉的会话时，Claude Code 会自己补一条 `No response requested.`，看起来和正常回答一样。
+- `$.state`（不带 `lasts`）在插件热更新后保留，进程重启后清空，可以用来区分这两种情况。

@@ -141,3 +141,21 @@ test('桌面版突然说不出状态，刚才在等你的会话还在“等你�
   const row = w.board().rows.find((own: { key: string }) => own.key === 'local_b')
   expect(row.group).toBe('waiting')
 })
+
+test('很久以前没跟进的会话，桌面版列表里没有，也照样列出来', async ($, on) => {
+  const w = world(on, { now: NOW })
+  app(w)
+  open(w)
+  const old = (key: string, fields = {}) => {
+    const record = { ...newRecord(key, '夹', 1), lastTurn: { answer: '好', reason: 'answer', endedAt: NOW - 9 * 86_400_000 }, ...fields }
+    w.put(`/h/.claude/ccpoint/auto/${key}.json`, JSON.stringify(record))
+    w.control.single[key] = listed(key)
+  }
+  old('local_c')
+  old('local_d', { followedUpAt: NOW })
+  old('local_e', { isRemoved: true })
+  await $.session.start(START)
+  await w.clock.advance(5_000)
+  const keys = w.board().rows.map((row: { key: string }) => row.key)
+  expect(keys).toEqual([KEY, 'local_b', 'local_c'])
+})

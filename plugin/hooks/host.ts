@@ -10,9 +10,13 @@ export type SessionMeta = { readonly title?: string; readonly isChild: boolean }
 
 const HOST_KEY = /^local_[0-9a-f-]+$/u
 const PLAIN_KEY = /^[\w-]+$/u
-// As many as the app has states for: a session waits however old it is.
-const SESSIONS_ASKED = 500
+const SESSIONS_ASKED = 50
+const FEWEST_ASKED = 10
+const EXTRA_ASKED = 20
 const NO_OTHERS = /^No other sessions found/u
+// In place of an answer over its size limit, Claude Code gives this and saves
+// the whole answer as a file in the session's folder, every single time.
+const TOO_LONG = /^Error: result .* exceeds maximum allowed/u
 const SESSION_LINK = 'claude://claude.ai/epitaxy/'
 
 // The key names files, so nothing that could be a path gets through. A `claude`
@@ -73,35 +77,54 @@ export async function sessionMeta($: Pick<EngineInterface, 'mcp'>, key: string):
   }
 }
 
-type Question = { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
+// How many sessions to ask for: fewer once an answer was too long, and none once
+// even the fewest were.
+let sessionsAsked = SESSIONS_ASKED
 
-async function askSessions(
-  $: Pick<EngineInterface, 'mcp'>,
-  { tool, args }: Question,
-): Promise<readonly AppSession[] | undefined> {
-  const result = await $.mcp.call('ccd_session_mgmt', tool, args)
-
-  const text = result.content[0]?.text ?? ''
-  if (result.isError) {
-    return undefined
-  }
-
-  return NO_OTHERS.test(text) ? [] : parseSessions(text)
+export function askAnew(): void {
+  sessionsAsked = SESSIONS_ASKED
 }
 
-// The app's list leaves out the session that asks. Undefined unless both
-// answers came, so that a session is never missing without a word.
+type Asker = Pick<EngineInterface, 'mcp'>
+
+async function askOne($: Asker, key: string): Promise<readonly AppSession[] | undefined> {
+  const result = await $.mcp.call('ccd_session_mgmt', 'get_session', { session_id: key })
+
+  return result.isError ? undefined : parseSessions(result.content[0]?.text ?? '')
+}
+
+async function askList($: Asker): Promise<readonly AppSession[] | undefined> {
+  while (sessionsAsked >= FEWEST_ASKED) {
+    const limit = sessionsAsked
+    const result = await $.mcp.call('ccd_session_mgmt', 'list_sessions', { limit })
+    const text = result.content[0]?.text ?? ''
+    if (!TOO_LONG.test(text)) {
+      return result.isError ? undefined : NO_OTHERS.test(text) ? [] : parseSessions(text)
+    }
+    sessionsAsked = Math.min(sessionsAsked, Math.floor(limit / 2))
+  }
+
+  return undefined
+}
+
+// The app's list leaves out the session that asks, and all but the latest; the
+// ones `wanted` beyond it are asked for by themselves. Undefined unless the app
+// answered, so that a session is never missing without a word.
 export async function appSessions(
-  $: Pick<EngineInterface, 'mcp'>,
+  $: Asker,
   here: string,
+  wanted: readonly string[],
 ): Promise<readonly AppSession[] | undefined> {
   try {
-    const [own, others] = await Promise.all([
-      askSessions($, { tool: 'get_session', args: { session_id: here } }),
-      askSessions($, { tool: 'list_sessions', args: { limit: SESSIONS_ASKED } }),
-    ])
+    const [own, others] = await Promise.all([askOne($, here), askList($)])
+    if (own === undefined || others === undefined) {
+      return undefined
+    }
+    const latest = [...own, ...others]
+    const beyond = wanted.filter(key => key !== here && !latest.some(session => session.key === key))
+    const extra = await Promise.all(beyond.slice(0, EXTRA_ASKED).map(key => askOne($, key)))
 
-    return own === undefined || others === undefined ? undefined : [...own, ...others]
+    return [...latest, ...extra.flatMap(found => found ?? [])]
   } catch {
     return undefined
   }

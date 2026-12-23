@@ -17,7 +17,7 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
     toasts: [] as string[], runs: [] as (readonly string[])[], fills: [] as { text: string; mode?: string }[],
     copies: [] as string[], opened: [] as string[], submits: 0, invalidations: 0, lists: 0, logs: [] as string[],
   }
-  const control = { isFilled: true, isWriteBroken: false, isReadBroken: false, isCopied: true, meta: options.meta ?? { title: '题' }, panes: [] as string[], status: 'idle' as 'idle' | 'busy' | 'waiting', isMetaStuck: false, turns: 1, rows: [] as SessionMessage[] | 'broken', sessions: [] as unknown, isListStuck: false, brokenPath: undefined as string | undefined }
+  const control = { isFilled: true, isWriteBroken: false, isReadBroken: false, isCopied: true, meta: options.meta ?? { title: '题' }, panes: [] as string[], status: 'idle' as 'idle' | 'busy' | 'waiting', isMetaStuck: false, turns: 1, rows: [] as SessionMessage[] | 'broken', sessions: [] as unknown, isListStuck: false, brokenPath: undefined as string | undefined, single: {} as Record<string, unknown> }
   let version = 0
   const put = (path: string, text: string) => { files.set(path, { text, version: (version += 1) }) }
   const missing = (path: string) => ({ deny: `fs call on ${path} failed: ENOENT` })
@@ -57,7 +57,7 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
       return { value: { isError: control.sessions === 'broken', content: [{ type: 'text', text: JSON.stringify(control.sessions) }] } }
     }
     if (control.isMetaStuck) return new Promise(() => undefined)
-    return { value: { isError: false, content: [{ type: 'text', text: JSON.stringify(control.meta) }] } }
+    return { value: { isError: false, content: [{ type: 'text', text: JSON.stringify(control.single[String(e.args['session_id'])] ?? control.meta) }] } }
   })
   on('fs.stat', (_, e) => {
     if (control.isReadBroken) return { deny: 'fs call failed: EACCES' }
