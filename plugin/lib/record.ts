@@ -19,7 +19,6 @@ export type AutoRecord = {
   readonly lastTurn?: LastTurn
   readonly followedUpAt?: number
   readonly isPaneOpen: boolean
-  readonly isBandDismissed: boolean
   readonly isRemoved: boolean
 }
 
@@ -39,7 +38,6 @@ export function newRecord(key: string, folder: string, now: number): AutoRecord 
     statusAt: now,
     heartbeatAt: now,
     isPaneOpen: true,
-    isBandDismissed: false,
     isRemoved: false,
   }
 }
@@ -67,7 +65,7 @@ function isRecord(value: unknown): value is AutoRecord {
     isFields(value) &&
     ['key', 'folder'].every(name => typeof value[name] === 'string') &&
     ['statusAt', 'heartbeatAt'].every(name => typeof value[name] === 'number') &&
-    ['isPaneOpen', 'isBandDismissed', 'isRemoved'].every(name => typeof value[name] === 'boolean') &&
+    ['isPaneOpen', 'isRemoved'].every(name => typeof value[name] === 'boolean') &&
     isOneOf(value['status'], STATUSES) &&
     isOptional(value['title'], 'string') &&
     isOptional(value['followedUpAt'], 'number') &&

@@ -30,6 +30,7 @@ let isExpanded = false
 export async function openPanel($: EngineInterface): Promise<void> {
   await $.ui.open({ id: PANEL_ID, title: TITLE, focus: true })
   await notePanel($, await sessionKey($), true)
+  $.ui.invalidate('ui.render')
 }
 
 function clockTime(at: number): string {
@@ -187,6 +188,7 @@ export function registerPanel(on: On): void {
   on('ui.close', { id: PANEL_ID }, async ($, e, next) => {
     const closed = await next(e)
     void rememberClose($, e.origin.kind)
+    $.ui.invalidate('ui.render')
 
     return closed
   })

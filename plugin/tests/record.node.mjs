@@ -12,7 +12,7 @@ const turn = endedAt => ({ answer: '好了', reason: 'answer', endedAt })
 test('新记录从空闲开始', () => {
   assert.deepEqual(newRecord('k', '夹', NOW), {
     key: 'k', folder: '夹', status: 'idle', statusAt: NOW, heartbeatAt: NOW,
-    isPaneOpen: true, isBandDismissed: false, isRemoved: false,
+    isPaneOpen: true, isRemoved: false,
   })
 })
 
