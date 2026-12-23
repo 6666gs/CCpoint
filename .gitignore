@@ -2,3 +2,4 @@
 plugin/.claude-plugin/types/
 probe/
 .superpowers/
+app/.build/

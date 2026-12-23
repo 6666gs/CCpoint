@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import { buildBoard, parseSessions, parseWindow } from '../lib/board.ts'
@@ -176,4 +177,20 @@ test('写过思维链但插件没见过任何一轮的，按桌面版的未读�
   const sessions = [session('local_1', { state: 'unread', lastActivityAt: NOW - MINUTE })]
   assert.equal(only({ sessions, records: [record('local_1')] }).group, 'followUp')
   assert.equal(only({ sessions, records: [record('local_1', { followedUpAt: NOW })] }).group, 'recent')
+})
+
+// The Swift side reads this very file in its own tests: a field renamed on one
+// side alone fails here or there. UPDATE_FIXTURE=1 writes it anew.
+test('写出的格式和窗口程序读的样本一致', () => {
+  const path = new URL('../../app/Tests/Fixtures/board.json', import.meta.url)
+  const text = `${JSON.stringify(board({
+    sessions: [
+      session('local_1', { state: 'unread' }), session('local_2', { state: 'needs_input' }),
+      session('local_3', { state: 'working', isRunning: true }), session('local_4'),
+    ],
+    records: [record('local_1', { lastTurn: turn(NOW - 12 * MINUTE) })],
+    docs: [['local_1', { why: '值不值得写', chain: '✓ 一\n▶ 看效率\n三' }]],
+  }), null, 1)}\n`
+  if (process.env.UPDATE_FIXTURE === '1') writeFileSync(path, text)
+  assert.equal(readFileSync(path, 'utf8'), text)
 })

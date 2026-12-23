@@ -1,0 +1,66 @@
+{
+ "version": 1,
+ "updatedAt": 1797940800000,
+ "rows": [
+  {
+   "key": "local_1",
+   "name": "题local_1",
+   "folder": "记录夹",
+   "group": "followUp",
+   "state": "本轮已结束",
+   "at": 1797940080000,
+   "hasChain": true,
+   "why": "值不值得写",
+   "chain": "✓ 一\n▶ 看效率\n三",
+   "step": "看效率",
+   "stepNumber": 2,
+   "stepCount": 3,
+   "answer": "跑好了"
+  },
+  {
+   "key": "local_2",
+   "name": "题local_2",
+   "folder": "夹",
+   "group": "waiting",
+   "state": "在等你批准或回答",
+   "at": 1797940740000,
+   "hasChain": false,
+   "why": "",
+   "chain": "",
+   "step": "",
+   "stepNumber": 0,
+   "stepCount": 0,
+   "answer": ""
+  },
+  {
+   "key": "local_3",
+   "name": "题local_3",
+   "folder": "夹",
+   "group": "busy",
+   "state": "正在回答",
+   "at": 1797940740000,
+   "hasChain": false,
+   "why": "",
+   "chain": "",
+   "step": "",
+   "stepNumber": 0,
+   "stepCount": 0,
+   "answer": ""
+  },
+  {
+   "key": "local_4",
+   "name": "题local_4",
+   "folder": "夹",
+   "group": "recent",
+   "state": "空闲",
+   "at": 1797940740000,
+   "hasChain": false,
+   "why": "",
+   "chain": "",
+   "step": "",
+   "stepNumber": 0,
+   "stepCount": 0,
+   "answer": ""
+  }
+ ]
+}

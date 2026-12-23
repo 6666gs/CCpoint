@@ -18,3 +18,14 @@ echo '== 纯函数测试'
 node --test --experimental-test-coverage --test-coverage-include='plugin/lib/**' --test-coverage-include='plugin/hooks/{storage,host}.ts' \
   --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 \
   plugin/tests/*.node.mjs
+
+echo '== 总控窗口测试'
+swift test --package-path app --enable-code-coverage --quiet
+covered=$(node -e '
+  const { files } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).data[0]
+  const lines = files.filter(file => file.filename.includes("/Sources/ControlCore/")).map(file => file.summary.lines)
+  const sum = name => lines.reduce((total, line) => total + line[name], 0)
+  console.log(((100 * sum("covered")) / sum("count")).toFixed(1))
+' "$(swift test --package-path app --show-codecov-path)")
+echo "ControlCore 行覆盖率 $covered%"
+awk -v covered="$covered" 'BEGIN { exit !(covered >= 90) }' || { echo '低于 90%' >&2; exit 1; }
