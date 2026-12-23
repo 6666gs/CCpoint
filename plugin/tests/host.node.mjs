@@ -64,3 +64,8 @@ test('读不到会话信息时，当作普通会话，没有标题', async () =>
     assert.deepEqual(await sessionMeta($, HOST), { isChild: false })
   }
 })
+
+test('在会话里另外运行的 claude 不冒用外层会话的编号', async () => {
+  const { $ } = fakeEngine({ env: { CLAUDE_CODE_HOST_SESSION_ID: HOST, CLAUDE_CODE_CHILD_SESSION: '1' } })
+  assert.equal(await sessionKey($), 'cli-1')
+})

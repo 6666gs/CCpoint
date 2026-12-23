@@ -9,10 +9,13 @@ const HOST_KEY = /^local_[0-9a-f-]+$/u
 const PLAIN_KEY = /^[\w-]+$/u
 const SESSION_LINK = 'claude://claude.ai/epitaxy/'
 
-// The key names files, so nothing that could be a path gets through.
+// The key names files, so nothing that could be a path gets through. A `claude`
+// run from a command of this session inherits the app's id for it, and must not
+// write in this session's name.
 export async function sessionKey($: Pick<EngineInterface, 'env' | 'session'>): Promise<string> {
   const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
-  if (host !== undefined && HOST_KEY.test(host)) {
+  const isNested = (await $.env.get('CLAUDE_CODE_CHILD_SESSION')) !== undefined
+  if (!isNested && host !== undefined && HOST_KEY.test(host)) {
     return host
   }
   const id = await $.session.id()

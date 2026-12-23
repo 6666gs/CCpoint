@@ -2,8 +2,8 @@ import type { EngineInterface, On, Timer } from 'claude-code'
 
 import { isEmptyDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
-import { HEARTBEAT_MS } from '../lib/record.ts'
-import type { AutoRecord } from '../lib/record.ts'
+import { afterRestart, HEARTBEAT_MS } from '../lib/record.ts'
+import type { AutoRecord, LastTurn } from '../lib/record.ts'
 import { folderName, sessionKey, sessionMeta } from './host.ts'
 import { ensureRecord, loadDocument, updateRecord } from './storage.ts'
 
@@ -23,16 +23,9 @@ let live: LiveFields = { status: 'idle', statusAt: 0, heartbeatAt: 0 }
 let heartbeat: Timer | undefined
 let tail: Promise<void> = Promise.resolve()
 
-// One change at a time, in the order things happened.
+// One change at a time, in the order things happened. Nothing here draws by
+// itself: a redraw is asked for only where there is something new to see.
 function inOrder($: EngineInterface, work: () => Promise<unknown>): Promise<void> {
-  return quietly($, async () => {
-    await work()
-    $.ui.invalidate('ui.render')
-  })
-}
-
-// The same, with nothing drawn again: for what happens while someone types.
-function quietly($: EngineInterface, work: () => Promise<unknown>): Promise<void> {
   tail = tail
     .then(work)
     .then(() => undefined)
@@ -45,34 +38,28 @@ function note($: EngineInterface, change: Change): Promise<void> {
   return inOrder($, async () => updateRecord($, await sessionKey($), change))
 }
 
-export function noteFollowUp($: EngineInterface, key: string): Promise<void> {
-  return inOrder($, async () => {
-    const now = await $.clock.now()
-    await updateRecord($, key, record => ({ ...record, followedUpAt: now }))
-  })
+// The time is when the person did it, not when the queue gets to it.
+export async function noteFollowUp($: EngineInterface, key: string): Promise<void> {
+  const now = await $.clock.now()
+  await inOrder($, () => updateRecord($, key, record => ({ ...record, followedUpAt: now })))
 }
 
 // The person wrote in the chain: that follows up on the last turn, puts a
 // session taken out of the overview back in, and makes its record the first
 // time there is something to keep.
-export function noteChainEdited($: EngineInterface, key: string, doc: ChainDocument): Promise<void> {
-  return quietly($, async () => {
-    const now = await $.clock.now()
-    const edited: Change = record => ({ ...record, followedUpAt: now, isRemoved: false })
+export async function noteChainEdited($: EngineInterface, key: string, doc: ChainDocument): Promise<void> {
+  const now = await $.clock.now()
+  const edited: Change = record => ({ ...record, followedUpAt: now, isRemoved: false })
+  await inOrder($, async () => {
     if ((await updateRecord($, key, edited)) === undefined && !isEmptyDocument(doc)) {
       await ensureRecord($, key, await folderName($), record => edited({ ...record, ...live }))
-      await refreshTitle($, key)
+      void noteTitle($)
     }
   })
 }
 
 export function notePanel($: EngineInterface, key: string, isPaneOpen: boolean): Promise<void> {
-  return quietly($, () => updateRecord($, key, record => ({ ...record, isPaneOpen })))
-}
-
-function stopHeartbeat(): void {
-  heartbeat?.cancel()
-  heartbeat = undefined
+  return inOrder($, () => updateRecord($, key, record => ({ ...record, isPaneOpen })))
 }
 
 async function beat($: EngineInterface): Promise<void> {
@@ -85,22 +72,20 @@ async function moveTo($: EngineInterface, status: AutoRecord['status']): Promise
   const now = await $.clock.now()
   live = { ...live, status, statusAt: now, heartbeatAt: now }
   if (status === 'idle') {
-    stopHeartbeat()
+    heartbeat?.cancel()
+    heartbeat = undefined
   } else {
     heartbeat ??= $.clock.every(HEARTBEAT_MS, () => void beat($))
   }
   await note($, record => ({ ...record, status, statusAt: now, heartbeatAt: now }))
 }
 
-async function refreshTitle($: EngineInterface, key: string): Promise<void> {
-  const { title } = await sessionMeta($, key)
+// Asked outside the queue: the app may be slow to answer, or never do.
+async function noteTitle($: EngineInterface): Promise<void> {
+  const { title } = await sessionMeta($, await sessionKey($))
   if (title !== undefined) {
-    await updateRecord($, key, record => ({ ...record, title }))
+    await note($, record => ({ ...record, title }))
   }
-}
-
-function noteTitle($: EngineInterface): Promise<void> {
-  return inOrder($, async () => refreshTitle($, await sessionKey($)))
 }
 
 // The record can be lost or damaged while the chain is safe: then it is made
@@ -112,10 +97,38 @@ async function restoreRecord($: EngineInterface): Promise<void> {
   }
 }
 
+async function statusNow($: EngineInterface): Promise<AutoRecord['status']> {
+  return (await $.session.info()).state?.status ?? 'idle'
+}
+
+// A session mostly starts at rest, and then a record still busy or waiting is
+// from a run that was cut off. The plugin can also load in the middle of a
+// turn; `live` moving on meanwhile says the same.
+async function pickUp($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  await inOrder($, () => restoreRecord($))
+  const status = await statusNow($)
+  if (status === 'idle') {
+    await note($, record => (live.status === 'idle' ? afterRestart(record, now) : record))
+  } else if (live.status === 'idle') {
+    await moveTo($, status)
+  }
+  $.ui.invalidate('ui.render')
+  await noteTitle($)
+}
+
 export function startTracking($: EngineInterface): void {
   live = { status: 'idle', statusAt: 0, heartbeatAt: 0 }
-  void inOrder($, () => restoreRecord($))
-  void moveTo($, 'idle').then(() => noteTitle($))
+  heartbeat?.cancel()
+  heartbeat = undefined
+  void pickUp($).catch((error: unknown) => $.ui.log(`CCpoint 没能接上会话状态：${String(error)}`))
+}
+
+async function noteTurn($: EngineInterface, lastTurn: LastTurn): Promise<void> {
+  live = { ...live, lastTurn }
+  await note($, record => ({ ...record, lastTurn }))
+  $.ui.invalidate('ui.render')
+  await noteTitle($)
 }
 
 export function registerTracking(on: On): void {
@@ -128,17 +141,16 @@ export function registerTracking(on: On): void {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined) {
-      const lastTurn = { answer: e.answer, reason: e.reason, endedAt: await $.clock.now() }
-      live = { ...live, lastTurn }
-      void note($, record => ({ ...record, lastTurn }))
-      void noteTitle($)
+      void noteTurn($, { answer: e.answer, reason: e.reason, endedAt: await $.clock.now() })
     }
 
     return result
   })
 
+  // A slash command is no answer to the last turn: typing /chains to have a
+  // look must not clear this session from 待跟进.
   on('prompt.submit', async ($, e, next) => {
-    if (HAND_SENT.includes(e.origin.kind)) {
+    if (HAND_SENT.includes(e.origin.kind) && e.command === undefined) {
       void sessionKey($).then(key => noteFollowUp($, key))
     }
 

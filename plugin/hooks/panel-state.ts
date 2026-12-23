@@ -4,7 +4,7 @@ import { markDone, parseChain, setCurrent, stepPrompt } from '../lib/chain.ts'
 import { isEmptyDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
 import { sessionKey } from './host.ts'
-import { createSaver, loadDocument } from './storage.ts'
+import { createSaver, keepPrevious, loadDocument } from './storage.ts'
 import type { Saver } from './storage.ts'
 import { noteChainEdited, notePanel } from './tracking.ts'
 
@@ -20,15 +20,22 @@ export type Panel = {
 }
 
 const EDIT_NOTED_EVERY_MS = 2_000
+const MUCH_TEXT = 20
 
 let panel: Panel | undefined
 let revision = 0
+// The text and the time the record last heard of an edit.
+let noted: ChainDocument | undefined
 let notedAt: number | undefined
+// What the fields were last drawn with; see fieldValues.
+let shown: ChainDocument | undefined
 
 export function resetPanel(): void {
   panel = undefined
   revision += 1
+  noted = undefined
   notedAt = undefined
+  shown = undefined
 }
 
 function replacePanel(next: Panel): void {
@@ -40,17 +47,15 @@ function redraw($: EngineInterface): void {
   $.ui.invalidate('ui.render')
 }
 
-function saverFor($: EngineInterface, key: string, version: number): Saver {
-  let wasFailed = false
+// What to draw the two fields with. The app keeps what someone is typing
+// through a redraw only while a field is drawn with the value it had before;
+// with any other it puts that value in the field, over a word just picked in a
+// Chinese input method. So while the person is in the panel the value stands
+// still, and catches up once they leave it.
+export function fieldValues(isFocused: boolean): ChainDocument | undefined {
+  shown = isFocused ? (shown ?? panel?.doc) : panel?.doc
 
-  // Saving goes on under the typing; only a failure, or its end, is news.
-  return createSaver($, key, version, state => {
-    const isNews = state === 'failed' || (wasFailed && state === 'saved')
-    wasFailed = state === 'failed' || (wasFailed && state !== 'saved')
-    if (isNews) {
-      redraw($)
-    }
-  })
+  return shown
 }
 
 // The panel as it should be drawn now. While nothing is being edited or waits
@@ -66,71 +71,94 @@ export async function currentPanel($: EngineInterface): Promise<Panel> {
   if (panel !== undefined && revision !== startedAt) {
     return panel
   }
-  const isEditing = panel === undefined && isEmptyDocument(doc)
-  const next: Panel = { key, doc, saver: saverFor($, key, version), isEditing }
+  const isEditing = (panel?.isEditing ?? true) && isEmptyDocument(doc)
+  const saver = createSaver($, key, version, () => redraw($))
+  const next: Panel = { key, doc, saver, isEditing }
   panel = next
+  noted = doc
 
   return next
 }
 
-async function noteEdit($: EngineInterface, from: Panel, isDue: boolean): Promise<void> {
+const isSame = (one: ChainDocument, other: ChainDocument | undefined): boolean =>
+  one.why === other?.why && one.chain === other.chain
+
+// Tells the record of an edit, at most every two seconds while someone types,
+// and not at all where nothing changed: looking is no follow-up.
+async function noteEdit($: EngineInterface, { key, doc }: Panel, isDue: boolean): Promise<void> {
   const now = await $.clock.now()
-  if (!isDue && notedAt !== undefined && now - notedAt < EDIT_NOTED_EVERY_MS) {
+  if (isSame(doc, noted) || (!isDue && notedAt !== undefined && now - notedAt < EDIT_NOTED_EVERY_MS)) {
     return
   }
-  notedAt = isEmptyDocument(from.doc) ? undefined : now
-  await noteChainEdited($, from.key, from.doc)
+  noted = doc
+  notedAt = isEmptyDocument(doc) ? undefined : now
+  await noteChainEdited($, key, doc)
 }
 
 export function typeInto($: EngineInterface, field: keyof ChainDocument, value: string): void {
   if (panel === undefined) {
     return
   }
-  const next: Panel = { ...panel, doc: { ...panel.doc, [field]: value } }
+  const before = panel
+  const next: Panel = { ...before, doc: { ...before.doc, [field]: value } }
+  if (before.doc[field].length - value.length >= MUCH_TEXT) {
+    void keepPrevious($, before.key, before.doc).catch((error: unknown) =>
+      $.ui.log(`CCpoint 没能留下上一版：${String(error)}`),
+    )
+  }
   replacePanel(next)
   next.saver.save(next.doc)
   void noteEdit($, next, false)
 }
 
-export async function setEditing($: EngineInterface, isEditing: boolean): Promise<void> {
+export function setEditing($: EngineInterface, isEditing: boolean): void {
   if (panel === undefined) {
     return
   }
   const next: Panel = { ...panel, isEditing }
   replacePanel(next)
+  shown = undefined
   if (!isEditing) {
-    await next.saver.flush()
-    await noteEdit($, next, true)
+    void noteEdit($, next, true)
   }
   redraw($)
+}
+
+// Last call before the session's Claude Code goes away.
+export async function flushPanel(): Promise<void> {
+  panel?.saver.retry()
+  await panel?.saver.flush()
 }
 
 // Only the person's own close is remembered: a session's Claude Code going to
 // sleep closes the pane too, and that one should come back.
 export async function rememberClose($: EngineInterface, closedBy: string): Promise<void> {
-  if (closedBy === 'person') {
-    await notePanel($, await sessionKey($), false)
+  if (closedBy !== 'person') {
+    return
   }
+  if (panel?.saver.state() === 'failed') {
+    $.ui.toast('思维链还有内容没存上，正在重试，先别退出 Claude')
+  }
+  await notePanel($, await sessionKey($), false)
 }
 
-async function changeChain($: EngineInterface, change: (raw: string) => string): Promise<void> {
+function changeChain($: EngineInterface, change: (raw: string) => string): void {
   if (panel === undefined) {
     return
   }
   const next: Panel = { ...panel, doc: { ...panel.doc, chain: change(panel.doc.chain) } }
   replacePanel(next)
   next.saver.save(next.doc)
-  await next.saver.flush()
-  await noteEdit($, next, true)
+  void noteEdit($, next, true)
   redraw($)
 }
 
-export function pickStep($: EngineInterface, index: number): Promise<void> {
-  return changeChain($, raw => setCurrent(raw, index))
+export function pickStep($: EngineInterface, index: number): void {
+  changeChain($, raw => setCurrent(raw, index))
 }
 
-export function finishStep($: EngineInterface, index: number): Promise<void> {
-  return changeChain($, raw => markDone(raw, index))
+export function finishStep($: EngineInterface, index: number): void {
+  changeChain($, raw => markDone(raw, index))
 }
 
 // Puts the step in the prompt box and leaves the sending to the person.

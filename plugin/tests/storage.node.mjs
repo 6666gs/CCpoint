@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import { serializeDocument } from '../lib/document.ts'
 import { newRecord } from '../lib/record.ts'
-import { createSaver, ensureRecord, listRecords, loadDocument, updateRecord } from '../hooks/storage.ts'
+import { createSaver, ensureRecord, keepPrevious, listRecords, loadDocument, updateRecord } from '../hooks/storage.ts'
 import { fakeEngine } from './fake-engine.mjs'
 
 const KEY = 'local_a1'
@@ -31,15 +31,6 @@ test('连续保存三次：最后写的是第三次，写入不超过两次', as
   assert.equal(text(CHAIN), serializeDocument(doc('三')))
   assert.ok(log.writes.length <= 2, `写了 ${log.writes.length} 次`)
   assert.equal(saver.state(), 'saved')
-})
-
-test('状态变化会通知：保存中 → 已保存', async () => {
-  const { $ } = fakeEngine()
-  const seen = []
-  const saver = createSaver($, KEY, 0, state => seen.push(state))
-  saver.save(doc('一'))
-  await saver.flush()
-  assert.deepEqual(seen, ['saving', 'saved'])
 })
 
 test('写不进去时标为失败，重试后写入最新内容', async () => {
@@ -211,4 +202,43 @@ test('数据文件夹还不存在时，列表为空', async () => {
 test('没有 HOME 时报错，不乱写', async () => {
   const { $ } = fakeEngine({ env: {} })
   await assert.rejects(loadDocument($, KEY), /HOME/)
+})
+
+const PREVIOUS = `/h/.claude/ccpoint/chains/${KEY}.上一版.md`
+
+test('没存上时提示一次，并自动重试到存上为止', async () => {
+  const { $, control, log, text } = fakeEngine()
+  const saver = createSaver($, KEY, 0, () => undefined)
+  control.failWrites = 2
+  saver.save(doc('重要'))
+  await saver.flush()
+  assert.equal(log.timers.length, 1)
+  log.timers[0].fn()
+  await saver.flush()
+  assert.equal(saver.state(), 'failed')
+  log.timers[1].fn()
+  await saver.flush()
+  assert.equal(saver.state(), 'saved')
+  assert.equal(text(CHAIN), serializeDocument(doc('重要')))
+  assert.deepEqual(log.toasts, ['思维链没有保存成功，会自动重试'])
+})
+
+test('一直失败时，状态变化只通知一次', async () => {
+  const { $, control } = fakeEngine()
+  const seen = []
+  const saver = createSaver($, KEY, 0, state => seen.push(state))
+  control.failWrites = 3
+  for (const chain of ['一', '一二', '一二三']) {
+    saver.save(doc(chain))
+    await saver.flush()
+  }
+  saver.save(doc('一二三四'))
+  await saver.flush()
+  assert.deepEqual(seen, ['failed', 'saved'])
+})
+
+test('留下上一版', async () => {
+  const { $, text } = fakeEngine()
+  await keepPrevious($, KEY, doc('很长的上一版'))
+  assert.equal(text(PREVIOUS), serializeDocument(doc('很长的上一版')))
 })

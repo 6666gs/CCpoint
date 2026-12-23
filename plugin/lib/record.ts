@@ -90,13 +90,26 @@ export function isStale(record: AutoRecord, now: number): boolean {
 export function groupOf(record: AutoRecord, now: number): Group {
   const followedUpAt = record.followedUpAt ?? 0
   if (isStale(record, now)) {
-    return followedUpAt > record.statusAt ? 'other' : 'followUp'
+    // Writing in the chain while it still ran says nothing about its dying.
+    return followedUpAt - record.heartbeatAt > STALE_MS ? 'other' : 'followUp'
   }
   if (record.status !== 'idle') {
     return record.status
   }
 
   return record.lastTurn !== undefined && record.lastTurn.endedAt > followedUpAt ? 'followUp' : 'other'
+}
+
+// What a session comes back as when its Claude Code went away mid-turn: that
+// turn was cut off, and it waits for the person unless they already saw to it.
+export function afterRestart(record: AutoRecord, now: number): AutoRecord {
+  if (record.status === 'idle') {
+    return record
+  }
+  const seenTo = groupOf({ ...record, heartbeatAt: Math.min(record.heartbeatAt, now - STALE_MS - 1) }, now) === 'other'
+  const endedAt = seenTo ? record.heartbeatAt : Math.max(record.heartbeatAt, (record.followedUpAt ?? 0) + 1)
+
+  return { ...record, status: 'idle', statusAt: now, lastTurn: { answer: '', reason: 'aborted', endedAt } }
 }
 
 // An idle session moves when its turn ends or the person follows up. Coming

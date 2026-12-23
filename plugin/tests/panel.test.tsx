@@ -11,6 +11,7 @@ const PANE = {
     scroll: { offset: 0, bodyRows: 30 }, view: {},
   },
 } as const
+const TYPING = { ...PANE, props: { ...PANE.props, isFocused: true } } as const
 const RAW = '✓ 先扫参数\n▶ 看效率\n  高于预期 → 做公差分析\n整理成图'
 const fileOf = (why: string, chain: string) => `# 为什么做\n\n${why}\n\n# 思维链\n\n${chain}\n`
 const written = (fields = {}) => JSON.stringify({ ...newRecord(KEY, '项目甲', 1), ...fields })
@@ -53,18 +54,124 @@ test('在 Claude 运行时写下的，记录从“运行中”开始', async ($,
   await ui.unmount()
 })
 
-test('打字过程中不重画，免得打断拼音', async ($, on) => {
+test('光标在面板里时，刷新不改文本框的内容，免得冲掉刚选定的词', async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  const ui = await $.ui.mount(TYPING)
+  const drawn = async () => (await ui.find({ key: 'chain' }))?.props['value']
+  await ui.input({ key: 'chain', text: '先扫参数', kind: 'change' })
+  await $.turn.complete({ answer: '好了', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })
+  await w.clock.settle(); await ui.redraw()
+  expect(await drawn()).toBe('')
+  await ui.input({ key: 'chain', text: '先扫参数，看效率', kind: 'change' })
+  await ui.redraw()
+  expect(await drawn()).toBe('')
+  expect(chainIn(w.text(CHAIN))).toBe('先扫参数，看效率')
+  await ui.redraw({ ...PANE.props, isFocused: false })
+  expect(await drawn()).toBe('先扫参数，看效率')
+  await ui.unmount()
+})
+
+test('打字和报平安都不刷新画面', async ($, on) => {
   const w = world(on)
   w.put(AUTO, written())
   await $.session.start(START)
-  const ui = await $.ui.mount(PANE)
+  const ui = await $.ui.mount(TYPING)
   await w.clock.settle()
   const before = w.asked.invalidations
-  expect(before).toBeGreaterThan(0)
   await ui.input({ key: 'chain', text: '一', kind: 'change' })
   await ui.input({ key: 'chain', text: '一二', kind: 'change' })
-  await w.clock.settle()
+  await $.session.state({ status: 'busy' })
+  await w.clock.advance(120_000)
   expect(w.asked.invalidations).toBe(before)
+  await ui.unmount()
+})
+
+test('一下子少了很多字：留下上一版', async ($, on) => {
+  const w = world(on)
+  const long = '这是一段写了很久的思维链，不能因为一次误操作就没了'
+  await $.session.start(START)
+  const ui = await $.ui.mount(TYPING)
+  await ui.input({ key: 'chain', text: long, kind: 'change' })
+  await ui.input({ key: 'chain', text: long.slice(0, -1), kind: 'change' })
+  await w.clock.settle()
+  const previous = `/h/.claude/ccpoint/chains/${KEY}.上一版.md`
+  expect(w.files.has(previous)).toBe(false)
+  await ui.input({ key: 'chain', text: '再', kind: 'change' })
+  await w.clock.settle()
+  expect(chainIn(w.text(previous))).toBe(long.slice(0, -1))
+  expect(chainIn(w.text(CHAIN))).toBe('再')
+  await ui.unmount()
+})
+
+test('没改内容就点“完成编辑”，不算跟进；改了才算', async ($, on) => {
+  const w = world(on)
+  w.put(AUTO, written()); w.put(CHAIN, fileOf('理由', RAW))
+  await $.session.start(START)
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'edit' })
+  await ui.input({ key: 'chain', text: RAW, kind: 'submit' })
+  await w.clock.settle()
+  expect(w.record().followedUpAt).toBe(undefined)
+  await ui.press({ key: 'edit' })
+  await ui.input({ key: 'why', text: '新理由', kind: 'change' })
+  const first = w.clock.now()
+  await w.clock.advance(5000)
+  await ui.input({ key: 'chain', text: RAW, kind: 'submit' })
+  await w.clock.settle()
+  expect(w.record().followedUpAt).toBe(first)
+  await ui.unmount()
+})
+
+test('查标题一直没回应，“完成编辑”和 /chain 照样能用', async ($, on) => {
+  const w = world(on)
+  w.control.isMetaStuck = true
+  await $.session.start(START)
+  const ui = await $.ui.mount(PANE)
+  await ui.input({ key: 'chain', text: '一', kind: 'change' })
+  await ui.input({ key: 'chain', text: '一', kind: 'submit' })
+  expect(await ui.find({ key: 'step-0' })).toBeDefined()
+  await $.command.run({ command: 'chain', args: '' } as never)
+  expect(w.asked.opened).toEqual(['ccpoint-chain'])
+  await w.clock.settle()
+  expect(w.record().key).toBe(KEY)
+  await ui.unmount()
+})
+
+test('在思维链里提交就是完成编辑；在“为什么做”里提交还留在编辑界面', async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  const ui = await $.ui.mount(PANE)
+  await ui.input({ key: 'why', text: '甲', kind: 'submit' })
+  await w.clock.settle()
+  expect(await ui.find({ key: 'chain' })).toBeDefined()
+  await ui.input({ key: 'chain', text: '一', kind: 'submit' })
+  expect(await ui.find({ type: 'Input' })).toBe(undefined)
+  await w.clock.settle()
+  expect(w.text(CHAIN)).toBe(fileOf('甲', '一'))
+  await ui.unmount()
+})
+
+test('会话结束前，把还没存上的补存一次', async ($, on) => {
+  const w = world(on)
+  await $.session.start(START)
+  const ui = await $.ui.mount(PANE)
+  w.control.isWriteBroken = true
+  await ui.input({ key: 'chain', text: '重要', kind: 'change' })
+  await w.clock.settle()
+  w.control.isWriteBroken = false
+  await $.session.end({ reason: 'other', sessionId: 'cli-1' } as never)
+  expect(chainIn(w.text(CHAIN))).toBe('重要')
+  await ui.unmount()
+})
+
+test('最小化后只显示当前步骤', async ($, on) => {
+  const w = world(on)
+  w.put(AUTO, written()); w.put(CHAIN, fileOf('理由', RAW))
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'widget' } })
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('▶ 看效率')
+  expect(await ui.find({ type: 'Button' })).toBe(undefined)
   await ui.unmount()
 })
 
@@ -73,7 +180,7 @@ test('写完后点一步设为当前，点完成不会自动跳到下一步', as
   await $.session.start(START)
   const ui = await $.ui.mount(PANE)
   await ui.input({ key: 'chain', text: '第一步\n第二步', kind: 'change' })
-  await ui.press({ key: 'finish' })
+  await ui.input({ key: 'chain', text: '第一步\n第二步', kind: 'submit' })
   expect(await ui.find({ type: 'Input' })).toBe(undefined)
   await ui.press({ key: 'step-1' })
   await w.clock.settle()
@@ -140,7 +247,7 @@ test('没存上时说明白，文字还在，可以重试', async ($, on) => {
   await w.clock.settle(); await ui.redraw()
   expect(await ui.find({ type: 'Text', text: /没有保存成功/ })).toBeDefined()
   expect((await ui.find({ key: 'chain' }))?.props['value']).toBe('重要')
-  await ui.press({ key: 'finish' })
+  await ui.input({ key: 'chain', text: '重要', kind: 'submit' })
   expect(await ui.find({ key: 'step-0' })).toBeDefined()
   w.control.isWriteBroken = false
   await ui.press({ key: 'retry' })

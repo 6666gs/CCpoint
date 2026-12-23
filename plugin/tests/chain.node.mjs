@@ -27,6 +27,12 @@ test('识别输入法打出的变体符号', () => {
   ])
 })
 
+test('中文输入法常打出的对勾和三角也认', () => {
+  assert.deepEqual(parseChain('√ 一\n✅ 二\n☑️ 三\n► 四\n√五\n√2 倍带宽').map(s => [s.mark, s.text]), [
+    ['done', '一'], ['done', '二'], ['done', '三'], ['current', '四'], ['done', '五'], ['none', '√2 倍带宽'],
+  ])
+})
+
 test('第一行就缩进时当作一步，不丢内容', () => {
   assert.equal(parseChain('  孤行')[0].text, '孤行')
 })

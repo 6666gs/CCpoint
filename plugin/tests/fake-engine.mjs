@@ -2,7 +2,7 @@
 // version that moves on every write, as `$.fs` keeps one.
 export function fakeEngine({ env = { HOME: '/h' }, now = Date.UTC(2026, 11, 22, 4, 5, 6), sessionId = 'cli-1' } = {}) {
   const files = new Map()
-  const log = { writes: [], toasts: [], logs: [], runs: [], calls: [] }
+  const log = { writes: [], toasts: [], logs: [], runs: [], calls: [], timers: [] }
   const control = { failWrites: 0, beforeWrite: undefined, now, mcp: undefined, exitCode: 0 }
   let version = 0
   const put = (path, text) => files.set(path, { text, version: (version += 1) })
@@ -10,7 +10,14 @@ export function fakeEngine({ env = { HOME: '/h' }, now = Date.UTC(2026, 11, 22, 
 
   const $ = {
     env: { get: async name => env[name] },
-    clock: { now: async () => control.now, sleep: async () => undefined },
+    clock: {
+      now: async () => control.now,
+      after: (ms, fn) => {
+        const timer = { ms, fn, isCancelled: false, cancel: () => { timer.isCancelled = true } }
+        log.timers.push(timer)
+        return timer
+      },
+    },
     session: { id: async () => sessionId, cwd: async () => '/w/项目甲' },
     ui: { toast: text => log.toasts.push(text), log: text => log.logs.push(text), invalidate: () => undefined },
     process: {

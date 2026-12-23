@@ -82,6 +82,11 @@ async function loadOverview($: EngineInterface): Promise<Overview> {
   return { rows, unreadable }
 }
 
+async function followRow($: EngineInterface, key: string): Promise<void> {
+  await noteFollowUp($, key)
+  $.ui.invalidate('ui.render')
+}
+
 async function removeRow($: EngineInterface, key: string): Promise<void> {
   await updateRecord($, key, record => ({ ...record, isRemoved: true }))
   $.ui.invalidate('ui.render')
@@ -107,7 +112,7 @@ function drawRow($: EngineInterface, kit: Kit, row: Row) {
       </Box>
       <Box flexDirection="row" flexShrink={0} alignItems="center" gap="sm">
         {row.group === 'followUp' && (
-          <Button key={`followed-${row.key}`} onPress={() => noteFollowUp($, row.key)}>已跟进</Button>
+          <Button key={`followed-${row.key}`} onPress={() => followRow($, row.key)}>已跟进</Button>
         )}
         <Button key={`remove-${row.key}`} plain dimColor onPress={() => removeRow($, row.key)}>移出总览</Button>
         {row.isHere ? (

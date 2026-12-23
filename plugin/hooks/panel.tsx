@@ -1,13 +1,14 @@
 import type { Elements, EngineInterface, On, RenderSurface } from 'claude-code'
 
-import { parseChain } from '../lib/chain.ts'
+import { currentStep, parseChain } from '../lib/chain.ts'
 import type { Step, StepMark } from '../lib/chain.ts'
-import { excerpt, TURN_WORDS } from '../lib/record.ts'
+import type { ChainDocument } from '../lib/document.ts'
+import { excerpt, firstLine, TURN_WORDS } from '../lib/record.ts'
 import type { LastTurn } from '../lib/record.ts'
 import { sessionKey } from './host.ts'
 import { openOverview } from './overview.tsx'
 import {
-  currentPanel, fillStep, finishStep, pickStep, rememberClose, resetPanel, setEditing, typeInto,
+  currentPanel, fieldValues, fillStep, finishStep, flushPanel, pickStep, rememberClose, resetPanel, setEditing, typeInto,
 } from './panel-state.ts'
 import type { Panel } from './panel-state.ts'
 import { loadRecord } from './storage.ts'
@@ -16,6 +17,7 @@ import { notePanel } from './tracking.ts'
 export const PANEL_ID = 'ccpoint-chain'
 const TITLE = '思维链'
 
+type Seat = { readonly isFocused: boolean; readonly placement: string }
 type Kit = Pick<Elements['desktop'], 'Box' | 'Button' | 'Input' | 'Markdown' | 'Text'>
 
 const SIGNS: Readonly<Record<StepMark, string>> = { none: '', current: '▶', done: '✓' }
@@ -24,7 +26,7 @@ let isExpanded = false
 
 export async function openPanel($: EngineInterface): Promise<void> {
   await $.ui.open({ id: PANEL_ID, title: TITLE, focus: true })
-  await notePanel($, await sessionKey($), true)
+  void notePanel($, await sessionKey($), true)
   $.ui.invalidate('ui.render')
 }
 
@@ -34,35 +36,57 @@ function clockTime(at: number): string {
   return [date.getHours(), date.getMinutes()].map(part => String(part).padStart(2, '0')).join(':')
 }
 
-function drawEditor($: EngineInterface, kit: Kit, { doc }: Panel) {
-  const { Box, Button, Input, Text } = kit
+// Moving the cursor is a convenience: where the app will not, nothing is lost.
+async function goToChain($: EngineInterface, why: string): Promise<void> {
+  typeInto($, 'why', why)
+  await $.ui
+    .focus({ requestId: PANEL_ID, key: 'chain' })
+    .catch((error: unknown) => $.ui.log(`CCpoint 没能把光标移到下一栏：${String(error)}`))
+}
+
+function finishEditing($: EngineInterface, chain: string): void {
+  typeInto($, 'chain', chain)
+  setEditing($, false)
+}
+
+// A submitLabel is what makes Enter start a new line in the app: the label is
+// drawn as a button, and that button is what submits.
+function drawEditor($: EngineInterface, kit: Kit, values: ChainDocument) {
+  const { Box, Input, Text } = kit
 
   return (
     <Box flexDirection="column" gap="sm">
       <Text bold>为什么做</Text>
       <Input
         key="why"
-        rows={2}
-        value={doc.why}
+        rows={3}
+        value={values.why}
         placeholder="为什么开这个会话？想要什么结果？"
+        submitLabel="下一栏"
         onInput={value => typeInto($, 'why', value)}
-        onSubmit={value => typeInto($, 'why', value)}
+        onSubmit={value => void goToChain($, value)}
       />
       <Text bold>思维链</Text>
       <Input
         key="chain"
-        rows={10}
-        value={doc.chain}
+        rows={12}
+        value={values.chain}
         placeholder={'第一步做什么\n拿到结果后\n  如果……就……\n  否则……'}
+        submitLabel="完成编辑"
         onInput={value => typeInto($, 'chain', value)}
-        onSubmit={value => typeInto($, 'chain', value)}
+        onSubmit={value => finishEditing($, value)}
       />
-      <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="sm">
-        <Text dimColor size="footnote">Shift+Enter 换行，自动保存</Text>
-        <Button key="finish" variant="primary" onPress={() => setEditing($, false)}>完成编辑</Button>
-      </Box>
+      <Text dimColor size="footnote">自动保存。一行一步，行首空格表示属于上一步</Text>
     </Box>
   )
+}
+
+function drawGlance(kit: Kit, { doc }: Panel) {
+  const { Text } = kit
+  const step = currentStep(doc.chain)
+  const glance = step === undefined ? firstLine(doc.why) : `▶ ${step.text}`
+
+  return <Text wrap="truncate-end">{glance === '' ? '思维链' : glance}</Text>
 }
 
 function drawStep($: EngineInterface, kit: Kit, surface: RenderSurface, step: Step) {
@@ -138,7 +162,7 @@ function drawSaveFailure(kit: Kit, { saver }: Panel) {
   )
 }
 
-async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface) {
+async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface, seat: Seat) {
   const { Box, Button, Text } = kit
   const panel = await currentPanel($).catch((error: unknown) => {
     $.ui.log(`CCpoint 读不出思维链：${String(error)}`)
@@ -148,12 +172,17 @@ async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface) {
   if (panel === undefined) {
     return <Text color="error">读不出这个会话的思维链文件。文件没有被改动，请检查 ~/.claude/ccpoint 的权限。</Text>
   }
+  if (seat.placement === 'widget') {
+    return drawGlance(kit, panel)
+  }
   const record = await loadRecord($, panel.key).catch(() => undefined)
 
   return (
     <Box flexDirection="column" gap="md">
       {panel.saver.state() === 'failed' && drawSaveFailure(kit, panel)}
-      {panel.isEditing ? drawEditor($, kit, panel) : drawChain($, kit, surface, panel)}
+      {panel.isEditing
+        ? drawEditor($, kit, fieldValues(seat.isFocused) ?? panel.doc)
+        : drawChain($, kit, surface, panel)}
       {record?.lastTurn !== undefined && drawResult($, kit, record.lastTurn)}
       <Button key="overview" plain dimColor onPress={() => openOverview($)}>总览</Button>
     </Box>
@@ -181,6 +210,12 @@ export function registerPanel(on: On): void {
     return {}
   })
 
+  on('session.end', async ($, e, next) => {
+    await flushPanel()
+
+    return next(e)
+  })
+
   on('ui.close', { id: PANEL_ID }, async ($, e, next) => {
     const closed = await next(e)
     void rememberClose($, e.origin.kind)
@@ -197,6 +232,6 @@ export function registerPanel(on: On): void {
       return <Text dimColor>思维链只在电脑上显示</Text>
     }
 
-    return drawPanel($, $.ui.resolve(e), e.surface)
+    return drawPanel($, $.ui.resolve(e), e.surface, e.props)
   })
 }

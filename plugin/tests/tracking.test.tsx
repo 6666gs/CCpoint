@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { newRecord } from '../lib/record.ts'
+import { groupOf, newRecord } from '../lib/record.ts'
 import { AUTO, CHAIN, KEY, world } from './memory-world.ts'
 
 const START = { cwd: '/w/项目甲', surface: 'desktop', isInteractive: true } as const
@@ -62,12 +62,48 @@ test('运行期间定时报平安，空闲后停止', async ($, on) => {
   expect(w.record().heartbeatAt).toBe(last)
 })
 
-test('重新打开会话时，遗留的“运行中”变成空闲', async ($, on) => {
-  const w = world(on)
-  w.put(AUTO, written(1, { status: 'busy' }))
+test('打开一个中途断掉的会话：算被中断，仍然待跟进', async ($, on) => {
+  const w = world(on, { now: 9_000_000 })
+  const before = { answer: '更早的结果', reason: 'answer', endedAt: 1000 }
+  for (const status of ['busy', 'waiting']) {
+    w.put(AUTO, written(5000, { status, lastTurn: before, followedUpAt: 6000 }))
+    await $.session.start(START)
+    await w.clock.settle()
+    expect(w.record().status).toBe('idle')
+    expect(w.record().lastTurn.reason).toBe('aborted')
+    expect(groupOf(w.record(), w.clock.now())).toBe('followUp')
+  }
+})
+
+test('断掉之后你已经点过“已跟进”，再打开时不重新提醒', async ($, on) => {
+  const w = world(on, { now: 9_000_000 })
+  w.put(AUTO, written(5000, { status: 'busy', followedUpAt: 8_000_000 }))
   await $.session.start(START)
   await w.clock.settle()
-  expect(w.record().status).toBe('idle')
+  expect(groupOf(w.record(), w.clock.now())).toBe('other')
+})
+
+test('插件在一轮中途加载：保持运行中，不当成断掉', async ($, on) => {
+  const w = world(on)
+  w.put(AUTO, written(w.clock.now(), { status: 'busy' }))
+  w.control.status = 'busy'
+  await $.session.start(START)
+  await w.clock.settle()
+  expect(w.record().status).toBe('busy')
+  expect(w.record().lastTurn).toBe(undefined)
+})
+
+test('查标题一直没回应，也不耽误记结果', async ($, on) => {
+  const w = world(on)
+  w.put(AUTO, written(1))
+  w.control.isMetaStuck = true
+  await $.session.start(START)
+  await $.prompt.submit({ text: 'x', wait: true, origin: { kind: 'composer' } })
+  await w.clock.advance(1000)
+  await $.turn.complete(done())
+  await w.clock.settle()
+  expect(w.record().lastTurn.answer).toBe('跑好了')
+  expect(groupOf(w.record(), w.clock.now())).toBe('followUp')
 })
 
 test('记录丢了但思维链还在，重新建记录', async ($, on) => {
@@ -79,7 +115,7 @@ test('记录丢了但思维链还在，重新建记录', async ($, on) => {
   expect(w.record().folder).toBe('项目甲')
 })
 
-test('亲手发消息算跟进，自动触发的不算', async ($, on) => {
+test('亲手发消息算跟进，自动触发的和斜杠命令不算', async ($, on) => {
   const w = world(on)
   w.put(AUTO, written(1))
   await $.session.start(START)
@@ -88,6 +124,9 @@ test('亲手发消息算跟进，自动触发的不算', async ($, on) => {
     await w.clock.settle()
     expect(w.record().followedUpAt).toBe(undefined)
   }
+  await $.prompt.submit({ text: '/chains', wait: true, origin: { kind: 'composer' }, command: { name: 'chains', args: '' } } as never)
+  await w.clock.settle()
+  expect(w.record().followedUpAt).toBe(undefined)
   await $.prompt.submit({ text: 'x', wait: true, origin: { kind: 'composer' } })
   await w.clock.settle()
   expect(w.record().followedUpAt).toBe(w.clock.now())

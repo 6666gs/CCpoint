@@ -1,4 +1,4 @@
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, Timer } from 'claude-code'
 
 import { parseDocument, serializeDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
@@ -23,6 +23,7 @@ export type Saver = {
 type Versioned = { readonly text: string; readonly version: number }
 
 const MAX_ATTEMPTS = 5
+const RETRY_MS = 5_000
 
 async function folderOf($: Disk, name: 'chains' | 'auto'): Promise<string> {
   const home = await $.env.get('HOME')
@@ -101,23 +102,48 @@ async function writeKeepingBoth($: Disk, key: string, text: string, seen: number
   throw new Error(`文件一直在变，试了 ${MAX_ATTEMPTS} 次都没存上`)
 }
 
-// One write at a time, always of the newest text. A failed text is kept and
-// goes out with the next change or a retry.
+// One rolling copy of the text as it was before much of it went at once.
+export async function keepPrevious($: Disk, key: string, doc: ChainDocument): Promise<void> {
+  await $.fs.write(`${await folderOf($, 'chains')}/${key}.上一版.md`, serializeDocument(doc))
+}
+
+// One write at a time, always of the newest text. A text that did not land is
+// kept and tried again until it does; `onChange` hears of the first failure and
+// of its end, not of every save in between.
 export function createSaver(
   $: Disk,
   key: string,
   version: number,
-  onChange: (state: SaveState) => void,
+  onChange: (state: 'failed' | 'saved') => void,
 ): Saver {
   let standing = version
   let pending: ChainDocument | undefined
   let state: SaveState = 'saved'
+  let isFailing = false
   let running: Promise<void> | undefined
+  let retryTimer: Timer | undefined
 
-  const move = (next: SaveState): void => {
-    if (next !== state) {
-      state = next
-      onChange(next)
+  const fail = (error: unknown): void => {
+    state = 'failed'
+    $.ui.log(`CCpoint 没有保存成功：${String(error)}`)
+    retryTimer ??= $.clock.after(RETRY_MS, () => {
+      retryTimer = undefined
+      retry()
+    })
+    if (!isFailing) {
+      isFailing = true
+      $.ui.toast('思维链没有保存成功，会自动重试')
+      onChange('failed')
+    }
+  }
+
+  const succeed = (): void => {
+    state = 'saved'
+    retryTimer?.cancel()
+    retryTimer = undefined
+    if (isFailing) {
+      isFailing = false
+      onChange('saved')
     }
   }
 
@@ -127,8 +153,7 @@ export function createSaver(
       try {
         standing = await writeKeepingBoth($, key, serializeDocument(doc), standing)
       } catch (error) {
-        $.ui.log(`CCpoint 没有保存成功：${String(error)}`)
-        move('failed')
+        fail(error)
 
         return
       }
@@ -136,14 +161,20 @@ export function createSaver(
         pending = undefined
       }
     }
-    move('saved')
+    succeed()
   }
 
   const start = (): void => {
-    move('saving')
+    state = 'saving'
     running ??= drain().finally(() => {
       running = undefined
     })
+  }
+
+  const retry = (): void => {
+    if (pending !== undefined) {
+      start()
+    }
   }
 
   return {
@@ -151,11 +182,7 @@ export function createSaver(
       pending = doc
       start()
     },
-    retry: () => {
-      if (pending !== undefined) {
-        start()
-      }
-    },
+    retry,
     state: () => state,
     flush: async () => {
       await running

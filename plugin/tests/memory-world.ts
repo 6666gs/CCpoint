@@ -15,7 +15,7 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
     toasts: [] as string[], runs: [] as (readonly string[])[], fills: [] as { text: string; mode?: string }[],
     copies: [] as string[], opened: [] as string[], submits: 0, invalidations: 0, logs: [] as string[],
   }
-  const control = { isFilled: true, isWriteBroken: false, isReadBroken: false, isCopied: true, meta: options.meta ?? { title: '题' }, panes: [] as string[] }
+  const control = { isFilled: true, isWriteBroken: false, isReadBroken: false, isCopied: true, meta: options.meta ?? { title: '题' }, panes: [] as string[], status: 'idle' as 'idle' | 'busy' | 'waiting', isMetaStuck: false }
   let version = 0
   const put = (path: string, text: string) => { files.set(path, { text, version: (version += 1) }) }
   const missing = (path: string) => ({ deny: `fs call on ${path} failed: ENOENT` })
@@ -24,6 +24,8 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
   mock.env(on, { HOME: '/h', CLAUDE_CODE_HOST_SESSION_ID: KEY })
   mock.store(on, options.store)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: { status: control.status } } }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }) as never)
   on('session.id', () => ({ value: 'cli-1' }))
   on('session.cwd', () => ({ value: '/w/项目甲' }))
   on('session.state', (_, e) => ({ status: e.status }))
@@ -44,9 +46,10 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
     asked.runs.push(e.argv)
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  on('mcp.call', () => ({
-    value: { isError: false, content: [{ type: 'text', text: JSON.stringify(control.meta) }] },
-  }))
+  on('mcp.call', () => {
+    if (control.isMetaStuck) return new Promise(() => undefined)
+    return { value: { isError: false, content: [{ type: 'text', text: JSON.stringify(control.meta) }] } }
+  })
   on('fs.stat', (_, e) => {
     if (control.isReadBroken) return { deny: 'fs call failed: EACCES' }
     const file = files.get(e.path)

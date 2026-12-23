@@ -20,8 +20,9 @@ type StepLine = {
 }
 
 const SIGN: Readonly<Record<StepMark, string>> = { none: '', current: '▶ ', done: '✓ ' }
-// ✔ and the emoji forms are what input methods and the emoji panel type.
-const SIGN_PATTERN = /^([▶✓✔])[\uFE0E\uFE0F]?\s*/u
+// The other forms are what Chinese input methods and the emoji panel type for
+// 对 and 三角. A √ before a digit, a letter or a bracket is a square root.
+const SIGN_PATTERN = /^(?:([▶►])|[✓✔✅☑]|√(?![\d(（a-z]))[\uFE0E\uFE0F]?\s*/iu
 // \s covers the full-width space (U+3000) Chinese input methods type.
 const INDENT_PATTERN = /^\s*/u
 
@@ -36,7 +37,7 @@ function readStepLine(raw: string, line: number): StepLine {
   return {
     line,
     indent,
-    mark: sign[1] === '▶' ? 'current' : 'done',
+    mark: sign[1] === undefined ? 'done' : 'current',
     text: body.slice(sign[0].length).trimEnd(),
   }
 }
