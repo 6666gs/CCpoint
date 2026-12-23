@@ -116,9 +116,25 @@ async function statusNow($: EngineInterface): Promise<AutoRecord['status']> {
   return (await $.session.info()).state?.status ?? 'idle'
 }
 
-// A session mostly starts at rest, and then a record still busy or waiting is
-// from a run that was cut off. The plugin can also load in the middle of a
-// turn; `live` moving on meanwhile says the same.
+// What the conversation ends on, when that is an answer and not a turn cut off
+// half way: a tool still to run, or a word from the person, comes after no answer.
+async function finalAnswer($: EngineInterface): Promise<string | undefined> {
+  try {
+    const rows = await $.session.messages({ last: 1 })
+    const last = 'deny' in rows ? undefined : rows.at(-1)
+
+    return last?.role === 'assistant' && last.toolUses.length === 0 && last.text !== '' ? last.text : undefined
+  } catch (error) {
+    $.ui.log(`CCpoint 读不到对话的最后一条：${String(error)}`)
+
+    return undefined
+  }
+}
+
+// A session mostly starts at rest, and then a record still busy or waiting was
+// left by a run that was cut off, or by a copy of this plugin replaced just as
+// the turn ended. The plugin can also load in the middle of a turn; `live`
+// moving on meanwhile says the same.
 async function pickUp($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   if (live.statusAt === 0) {
@@ -127,7 +143,8 @@ async function pickUp($: EngineInterface): Promise<void> {
   await inOrder($, () => restoreRecord($))
   const status = await statusNow($)
   if (status === 'idle') {
-    await note($, record => (live.status === 'idle' ? afterRestart(record, now) : record))
+    const answer = await finalAnswer($)
+    await note($, record => (live.status === 'idle' ? afterRestart(record, now, answer) : record))
   } else if (live.status === 'idle') {
     await moveTo($, status)
   }

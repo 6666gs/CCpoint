@@ -75,6 +75,39 @@ test('打开一个中途断掉的会话：算被中断，仍然待跟进', async
   }
 })
 
+// The plugin is loaded anew when its files change, mostly just as a turn ends:
+// what the old copy was about to note is lost, but the conversation has it.
+test('一轮刚答完时插件换了新版：从对话里补上结果，不算被中断', async ($, on) => {
+  const w = world(on, { now: 9_000_000 })
+  w.put(AUTO, written(8_990_000, { status: 'busy', followedUpAt: 8_000_000 }))
+  w.control.rows = [
+    { role: 'user', text: '跑一下', toolUses: [] },
+    { role: 'assistant', text: '全部跑完了', toolUses: [] },
+  ]
+  await $.session.start(START)
+  await w.clock.settle()
+  expect(w.record().status).toBe('idle')
+  expect(w.record().lastTurn).toEqual({ answer: '全部跑完了', reason: 'answer', endedAt: 8_990_000 })
+  expect(groupOf(w.record(), w.clock.now())).toBe('followUp')
+})
+
+test('对话停在半路，或者读不到对话：还是算被中断', async ($, on) => {
+  const w = world(on, { now: 9_000_000 })
+  const halfway = [
+    [{ role: 'assistant', text: '我先查一下', toolUses: [{ id: 't1', name: 'Bash', input: {} }] }],
+    [{ role: 'assistant', text: '答到一半', toolUses: [] }, { role: 'user', text: '[Request interrupted by user]', toolUses: [] }],
+    [],
+    'broken',
+  ]
+  for (const rows of halfway) {
+    w.put(AUTO, written(8_990_000, { status: 'busy' }))
+    w.control.rows = rows as typeof w.control.rows
+    await $.session.start(START)
+    await w.clock.settle()
+    expect(w.record().lastTurn.reason).toBe('aborted')
+  }
+})
+
 test('断掉之后你已经点过“已跟进”，再打开时不重新提醒', async ($, on) => {
   const w = world(on, { now: 9_000_000 })
   w.put(AUTO, written(5000, { status: 'busy', followedUpAt: 8_000_000 }))

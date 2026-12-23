@@ -104,16 +104,20 @@ export function groupOf(record: AutoRecord, now: number): Group {
   return record.lastTurn !== undefined && record.lastTurn.endedAt > followedUpAt ? 'followUp' : 'other'
 }
 
-// What a session comes back as when its Claude Code went away mid-turn: that
-// turn was cut off, and it waits for the person unless they already saw to it.
-export function afterRestart(record: AutoRecord, now: number): AutoRecord {
+// What a session at rest comes back as when its record was left mid-turn. The
+// turn was cut off, unless `answer` holds what the conversation ended on; either
+// way it waits for the person, if they have not seen to it already.
+export function afterRestart(record: AutoRecord, now: number, answer?: string): AutoRecord {
   if (record.status === 'idle') {
     return record
   }
   const seenTo = groupOf({ ...record, heartbeatAt: Math.min(record.heartbeatAt, now - STALE_MS - 1) }, now) === 'other'
   const endedAt = seenTo ? record.heartbeatAt : Math.max(record.heartbeatAt, (record.followedUpAt ?? 0) + 1)
 
-  return { ...record, status: 'idle', statusAt: now, lastTurn: { answer: '', reason: 'aborted', endedAt } }
+  const lastTurn: LastTurn =
+    answer === undefined ? { answer: '', reason: 'aborted', endedAt } : { answer, reason: 'answer', endedAt }
+
+  return { ...record, status: 'idle', statusAt: now, lastTurn }
 }
 
 // An idle session moves when its turn ends or the person follows up. Coming
