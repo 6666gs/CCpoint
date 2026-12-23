@@ -1,3 +1,7 @@
 import type { Register } from 'claude-code'
 
-export const register: Register = () => {}
+import { registerTracking } from './tracking.ts'
+
+export const register: Register = on => {
+  registerTracking(on)
+}

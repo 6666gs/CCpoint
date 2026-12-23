@@ -1,0 +1,73 @@
+import { mock } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+// Stands for the engine beneath the plugin: files with versions, the session's
+// ids and the app's answers, and a record of what the plugin asked for.
+export const KEY = 'local_a1'
+export const CHAIN = `/h/.claude/ccpoint/chains/${KEY}.md`
+export const AUTO = `/h/.claude/ccpoint/auto/${KEY}.json`
+
+export type World = ReturnType<typeof world>
+
+export function world(on: On, options: { now?: number; store?: Record<string, unknown>; meta?: unknown } = {}) {
+  const files = new Map<string, { text: string; version: number }>()
+  const asked = {
+    toasts: [] as string[], runs: [] as (readonly string[])[], fills: [] as { text: string; mode?: string }[],
+    copies: [] as string[], opened: [] as string[], submits: 0, invalidations: 0, logs: [] as string[],
+  }
+  const control = { isFilled: true, isWriteBroken: false, meta: options.meta ?? { title: '题' } }
+  let version = 0
+  const put = (path: string, text: string) => { files.set(path, { text, version: (version += 1) }) }
+  const missing = (path: string) => ({ deny: `fs call on ${path} failed: ENOENT` })
+
+  const clock = mock.clock(on, { now: options.now ?? 1_000_000 })
+  mock.env(on, { HOME: '/h', CLAUDE_CODE_HOST_SESSION_ID: KEY })
+  mock.store(on, options.store)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 'cli-1' }))
+  on('session.cwd', () => ({ value: '/w/项目甲' }))
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('prompt.submit', (_, e) => { asked.submits += 1; return { text: e.text } })
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.toast', (_, e) => { asked.toasts.push(String(e.text)); return { value: undefined } })
+  on('ui.log', (_, e) => { asked.logs.push(e.text); return { value: undefined } })
+  on('ui.open', (_, e) => { asked.opened.push(e.id); return { value: { isPlaced: true } } })
+  on('ui.close', () => ({ value: undefined }))
+  on('ui.copy', (_, e) => { asked.copies.push(e.text); return { value: { isCopied: true } } })
+  on('prompt.fill', (_, e) => { asked.fills.push(e); return { isFilled: control.isFilled, text: '', cursor: 0 } })
+  on('process.run', (_, e) => {
+    asked.runs.push(e.argv)
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('mcp.call', () => ({
+    value: { isError: false, content: [{ type: 'text', text: JSON.stringify(control.meta) }] },
+  }))
+  on('fs.stat', (_, e) => {
+    const file = files.get(e.path)
+    if (file === undefined) return missing(e.path)
+    return { value: { kind: 'file', size: 1, mtimeMs: 1, isLink: false, version: file.version } }
+  })
+  on('fs.read', (_, e) => {
+    const file = files.get(e.path)
+    return file === undefined ? missing(e.path) : { value: file.text }
+  })
+  on('fs.list', (_, e) => ({
+    value: [...files.keys()].filter(path => path.startsWith(`${e.path}/`)).map(path => ({
+      name: path.slice(e.path.length + 1), kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false,
+    })),
+  }))
+  on('fs.write', (_, e) => {
+    if (control.isWriteBroken) return { deny: 'fs call failed: ENOSPC' }
+    const standing = files.get(e.path)?.version ?? 0
+    if (e.ifVersion !== undefined && e.ifVersion !== standing) return { value: { isSet: false, version: standing } }
+    put(e.path, e.text)
+    return { value: { isSet: true, version } }
+  })
+
+  return {
+    clock, files, put, asked, control,
+    text: (path: string) => files.get(path)?.text,
+    record: (key = KEY) => JSON.parse(files.get(`/h/.claude/ccpoint/auto/${key}.json`)?.text ?? 'null'),
+  }
+}
