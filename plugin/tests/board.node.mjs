@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { buildBoard, parseBoard, parseSessions, parseWindow, serializeBoard } from '../lib/board.ts'
+import { buildBoard, lagOf, parseBoard, parseSessions, parseWindow, serializeBoard } from '../lib/board.ts'
 import { newRecord } from '../lib/record.ts'
 
 const NOW = Date.UTC(2026, 11, 22, 12)
@@ -264,4 +264,12 @@ test('被截断的半个表情换掉，不让窗口整份读不了', () => {
   const text = serializeBoard(board({ sessions: [session('local_1', { title: '题\ud83d' }), session('local_2', { title: '好🚀' })] }))
   assert.deepEqual(JSON.parse(text).rows.map(row => row.name), ['题\ufffd', '好🚀'])
   assert.doesNotMatch(text, /\\ud83d/u)
+})
+
+test('各会话错开检查：同一个会话每次一样，都在一秒以内，不会挤在一起', () => {
+  const keys = Array.from({ length: 200 }, (_, index) => `local_${(index * 7_919).toString(16).padStart(8, '0')}`)
+  const lags = keys.map(lagOf)
+  assert.deepEqual(keys.map(lagOf), lags)
+  assert.ok(lags.every(lag => Number.isInteger(lag) && lag >= 0 && lag < 1_000))
+  assert.ok(new Set(lags).size > 150)
 })

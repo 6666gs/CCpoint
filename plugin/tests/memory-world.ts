@@ -7,6 +7,7 @@ export const KEY = 'local_a1'
 export const CHAIN = `/h/.claude/ccpoint/chains/${KEY}.md`
 export const BOARD = '/h/.claude/ccpoint/board.json'
 export const WINDOW = '/h/.claude/ccpoint/window.json'
+export const TURN = '/h/.claude/ccpoint/turn.json'
 export const AUTO = `/h/.claude/ccpoint/auto/${KEY}.json`
 
 export type World = ReturnType<typeof world>

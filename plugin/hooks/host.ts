@@ -19,13 +19,20 @@ const NO_OTHERS = /^No other sessions found/u
 const TOO_LONG = /^Error: result .* exceeds maximum allowed/u
 const SESSION_LINK = 'claude://claude.ai/epitaxy/'
 
-// The key names files, so nothing that could be a path gets through. A `claude`
-// run from a command of this session inherits the app's id for it, and must not
+// The app's id for this session, missing where the app does not run it. A
+// `claude` run from a command of this session inherits the id, and must not
 // write in this session's name.
-export async function sessionKey($: Pick<EngineInterface, 'env' | 'session'>): Promise<string> {
+export async function hostKey($: Pick<EngineInterface, 'env'>): Promise<string | undefined> {
   const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
   const isNested = (await $.env.get('CLAUDE_CODE_CHILD_SESSION')) !== undefined
-  if (!isNested && host !== undefined && HOST_KEY.test(host)) {
+
+  return !isNested && host !== undefined && HOST_KEY.test(host) ? host : undefined
+}
+
+// The key names files, so nothing that could be a path gets through.
+export async function sessionKey($: Pick<EngineInterface, 'env' | 'session'>): Promise<string> {
+  const host = await hostKey($)
+  if (host !== undefined) {
     return host
   }
   const id = await $.session.id()

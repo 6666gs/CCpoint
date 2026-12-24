@@ -17,6 +17,7 @@ const VERSION = 1
 const KNOWN_MS = 20_000
 // A turn's start reaches the plugin and the app's list at different moments.
 const SETTLING_MS = 15_000
+const LAG_MS = 1_000
 
 export type AppSession = {
   readonly key: string
@@ -132,6 +133,19 @@ export function parseWindow(text: string): WindowFile | undefined {
   const followed = marks.filter((mark): mark is [string, number] => typeof mark[1] === 'number')
 
   return { seenAt: value['seenAt'], followed: Object.fromEntries(followed) }
+}
+
+// When a session last took its turn to update the board.
+export function parseTurn(text: string): number | undefined {
+  const value = parseJson(text)
+
+  return isFields(value) && typeof value['at'] === 'number' ? value['at'] : undefined
+}
+
+// How long after its timer a session looks at the board: always the same for
+// one session, and mostly different between two.
+export function lagOf(key: string): number {
+  return [...key].reduce((sum, letter) => (sum * 31 + (letter.codePointAt(0) ?? 0)) % LAG_MS, 0)
 }
 
 // The board as this plugin wrote it a moment ago, maybe from another session.

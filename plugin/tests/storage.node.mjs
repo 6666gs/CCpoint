@@ -4,7 +4,7 @@ import test from 'node:test'
 import { serializeDocument } from '../lib/document.ts'
 import { newRecord } from '../lib/record.ts'
 import {
-  createSaver, ensureRecord, keepPrevious, listRecords, loadDocument, loadShared, saveBoard, updateRecord,
+  createSaver, ensureRecord, keepPrevious, listRecords, loadDocument, loadShared, saveBoard, takeTurn, updateRecord,
 } from '../hooks/storage.ts'
 import { fakeEngine } from './fake-engine.mjs'
 
@@ -255,4 +255,22 @@ test('看板：没有时读不到，写入带版本，别的会话抢先就不�
   assert.deepEqual(JSON.parse(found.text), board(1))
   assert.equal(await saveBoard($, board(3), found.version), true)
   assert.deepEqual(JSON.parse(text('/h/.claude/ccpoint/board.json')), board(3))
+})
+
+test('轮到谁更新看板：同时来抢，只有一个抢到；过了时限才能再抢', async () => {
+  const { $, control } = fakeEngine()
+  const together = () => Promise.all([1, 2, 3, 4].map(() => takeTurn($, 4_000)))
+  assert.equal((await together()).filter(Boolean).length, 1)
+  control.now += 3_999
+  assert.equal((await together()).filter(Boolean).length, 0)
+  control.now += 1
+  assert.equal((await together()).filter(Boolean).length, 1)
+})
+
+test('轮到谁更新看板：文件坏了，或者时间在将来，照样能抢到', async () => {
+  const { $, put, control } = fakeEngine()
+  for (const text of ['{"a', '[]', '{"at":"1"}', JSON.stringify({ at: control.now + 9_000_000 })]) {
+    put('/h/.claude/ccpoint/turn.json', text)
+    assert.equal(await takeTurn($, 4_000), true)
+  }
 })

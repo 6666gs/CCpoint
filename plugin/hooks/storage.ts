@@ -1,6 +1,6 @@
 import type { EngineInterface, Timer } from 'claude-code'
 
-import { serializeBoard } from '../lib/board.ts'
+import { parseTurn, serializeBoard } from '../lib/board.ts'
 import type { Board } from '../lib/board.ts'
 import { parseDocument, serializeDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
@@ -14,6 +14,8 @@ import type { AutoRecord } from '../lib/record.ts'
 // And two for the control window outside the app, each written by one side:
 //   ~/.claude/ccpoint/board.json        every session at a glance, by the plugin
 //   ~/.claude/ccpoint/window.json       that it is open and what it marked, by it
+// And one between the sessions themselves:
+//   ~/.claude/ccpoint/turn.json         when one last set out to update the board
 
 export type Disk = Pick<EngineInterface, 'fs' | 'env' | 'clock' | 'ui'>
 export type SaveState = 'saved' | 'saving' | 'failed'
@@ -272,8 +274,24 @@ export async function listRecords(
   return { records, unreadable: read.length - records.length }
 }
 
-export async function loadShared($: Disk, name: 'board' | 'window'): Promise<Versioned | undefined> {
+export async function loadShared($: Disk, name: 'board' | 'window' | 'turn'): Promise<Versioned | undefined> {
   return readVersioned($, `${await rootOf($)}/${name}.json`)
+}
+
+// True for one session alone, however many ask at the same moment: a write that
+// names a version lands for only one of them. The turn runs out by itself, so a
+// session that is gone holds nobody up. The clock is read after the file, or a
+// turn taken in between would seem to lie ahead.
+export async function takeTurn($: Disk, lasts: number): Promise<boolean> {
+  const standing = await loadShared($, 'turn')
+  const takenAt = parseTurn(standing?.text ?? '')
+  const now = await $.clock.now()
+  if (takenAt !== undefined && now >= takenAt && now - takenAt < lasts) {
+    return false
+  }
+  const path = `${await rootOf($)}/turn.json`
+
+  return (await $.fs.write(path, JSON.stringify({ at: now }), { ifVersion: standing?.version ?? 0 })).isSet
 }
 
 // False where another session got there first: its board is as good as this one.

@@ -1,28 +1,32 @@
 import type { EngineInterface, Timer } from 'claude-code'
 
-import { buildBoard, parseBoard, parseWindow } from '../lib/board.ts'
+import { buildBoard, lagOf, parseBoard, parseWindow } from '../lib/board.ts'
 import type { Board, Followed } from '../lib/board.ts'
 import type { ChainDocument } from '../lib/document.ts'
 import { groupOf, sortForOverview } from '../lib/record.ts'
 import type { AutoRecord } from '../lib/record.ts'
-import { appSessions, askAnew, sessionKey } from './host.ts'
-import { listRecords, loadDocument, loadShared, saveBoard, updateRecord } from './storage.ts'
+import { appSessions, askAnew, hostKey, sessionKey } from './host.ts'
+import { listRecords, loadDocument, loadShared, saveBoard, takeTurn, updateRecord } from './storage.ts'
 
 // Keeps the board fresh for the control window. Every session's plugin looks
-// every five seconds, and the first to find the board old writes it for all;
-// with the window closed, none of them does anything.
+// every five seconds, and the one that takes the turn asks the app and writes
+// the board for all; with the window closed, none of them does anything.
 
 const CHECK_MS = 5_000
-// A little under CHECK_MS: the sessions' timers do not tick together.
+// A little under CHECK_MS, as a timer can come early. The sessions' timers do
+// tick together, so an old board alone does not say whose turn it is.
 const FRESH_MS = 4_000
 const WINDOW_OPEN_MS = 90_000
 const STUCK_MS = 30_000
+const MOST_ROUNDS_OUT = 11
 
 type Run = { readonly startedAt: number }
 
 let check: Timer | undefined
 let running: Run | undefined
 let hasComplained = false
+let failures = 0
+let roundsOut = 0
 
 function isFresh(board: Board | undefined, now: number): boolean {
   return board !== undefined && now >= board.updatedAt && now - board.updatedAt < FRESH_MS
@@ -58,7 +62,7 @@ async function publish($: EngineInterface, now: number): Promise<void> {
   }
   const standing = await loadShared($, 'board')
   const before = parseBoard(standing?.text ?? '')
-  if (isFresh(before, now)) {
+  if (isFresh(before, now) || !(await takeTurn($, FRESH_MS))) {
     return
   }
   const { records } = await listRecords($)
@@ -73,6 +77,14 @@ async function publish($: EngineInterface, now: number): Promise<void> {
   const board = buildBoard({ sessions, records, docs, followed: window.followed, previous: before?.rows ?? [], now })
   await saveBoard($, board, standing?.version ?? 0)
   hasComplained = false
+  failures = 0
+}
+
+// One that failed leaves the next rounds to the others, more of them each time:
+// the same session tends to come first, and would keep them all from the board.
+function sitOut(): void {
+  failures += 1
+  roundsOut = Math.min(2 ** failures - 1, MOST_ROUNDS_OUT)
 }
 
 // A question the app never answers must not end the board for good, so a run
@@ -87,6 +99,7 @@ async function look($: EngineInterface): Promise<void> {
   try {
     await publish($, now)
   } catch (error) {
+    sitOut()
     if (!hasComplained) {
       hasComplained = true
       $.ui.log(`CCpoint 没能更新总控看板：${String(error)}`)
@@ -98,10 +111,25 @@ async function look($: EngineInterface): Promise<void> {
   }
 }
 
+// Each session a little after its timer, by a delay of its own. One that the app
+// does not run has nobody to ask, and stays out of the way.
+async function lookLater($: EngineInterface): Promise<void> {
+  if (roundsOut > 0) {
+    roundsOut -= 1
+    return
+  }
+  const key = await hostKey($).catch(() => undefined)
+  if (key !== undefined) {
+    $.clock.after(lagOf(key), () => void look($))
+  }
+}
+
 export function startBoard($: EngineInterface): void {
   running = undefined
   hasComplained = false
+  failures = 0
+  roundsOut = 0
   askAnew()
   check?.cancel()
-  check = $.clock.every(CHECK_MS, () => void look($))
+  check = $.clock.every(CHECK_MS, () => void lookLater($))
 }
