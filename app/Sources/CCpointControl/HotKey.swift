@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 /// it that needs no permission to watch the keyboard.
 @MainActor
 final class HotKey {
-    static let name = "⌃⌥C"
+    static let name = "⌥⌘X"
 
     private let action: () -> Void
     private var key: EventHotKeyRef?
@@ -25,7 +25,7 @@ final class HotKey {
         )
         let signature = OSType(0x4343_5054) // CCPT
         let registered = RegisterEventHotKey(
-            UInt32(kVK_ANSI_C), UInt32(controlKey | optionKey), EventHotKeyID(signature: signature, id: 1),
+            UInt32(kVK_ANSI_X), UInt32(cmdKey | optionKey), EventHotKeyID(signature: signature, id: 1),
             GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &key
         )
         guard installed == noErr, registered == noErr else {
