@@ -56,8 +56,7 @@ private struct Header: View {
             .accessibilityLabel(model.words.alwaysOnTop)
             .accessibilityAddTraits(model.isPinned ? .isSelected : [])
         }
-        // The close button sits at the left of this row.
-        .padding(.leading, 34)
+        .padding(.leading, ControlPanel.titleInset)
         .padding(.trailing, 10)
         .frame(height: 32)
     }

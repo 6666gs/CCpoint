@@ -37,7 +37,8 @@ struct Snapshot {
         let height = Self.value(of: "--height", in: arguments).flatMap(Double.init) ?? ControlPanel.size.height
         let panel = ControlPanel(model: model)
         panel.setContentSize(NSSize(width: ControlPanel.size.width, height: height))
-        guard let view = panel.contentView else { return }
+        // The frame around the content, for the buttons macOS draws in it.
+        guard let view = panel.contentView?.superview else { return }
         view.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date() + 0.3)
         // Twice the pixels, sharp on any screen, whatever the one in use has.

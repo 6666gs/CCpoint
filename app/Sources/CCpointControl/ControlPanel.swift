@@ -12,6 +12,8 @@ private final class FirstClickView<Content: View>: NSHostingView<Content> {
 @MainActor
 final class ControlPanel: NSPanel {
     static let size = NSSize(width: 380, height: 560)
+    /// Where the title starts, past the close button at the left of its row.
+    static let titleInset: CGFloat = 34
 
     init(model: Model) {
         super.init(
@@ -22,6 +24,9 @@ final class ControlPanel: NSPanel {
         title = model.words.appName
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
+        // macOS draws these two even where they do nothing, over the title.
+        standardWindowButton(.miniaturizeButton)?.isHidden = true
+        standardWindowButton(.zoomButton)?.isHidden = true
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = true
