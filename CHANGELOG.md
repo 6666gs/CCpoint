@@ -2,6 +2,12 @@
 
 版本号写在 `plugin/.claude-plugin/plugin.json`，插件和总控窗口共用。
 
+## 0.4.2 — 2026-12-25
+
+- 修复接了多块屏幕时，重新打开总控窗口可能会跑到另一块屏幕上：程序坞或菜单栏的位置变过就会这样。现在窗口会回到原处。
+
+*English: with several screens, the control window no longer comes back on another one after the Dock or the menu bar has moved.*
+
 ## 0.4.1 — 2026-12-25
 
 - 修复总控窗口的标题和左上角的按钮重叠。用不上的最小化和缩放按钮不再显示。

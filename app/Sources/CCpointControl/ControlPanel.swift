@@ -1,4 +1,5 @@
 import AppKit
+import ControlCore
 import SwiftUI
 
 /// Takes the click that lands on it while another app is in front, instead of
@@ -14,6 +15,7 @@ final class ControlPanel: NSPanel {
     static let size = NSSize(width: 380, height: 560)
     /// Where the title starts, past the close button at the left of its row.
     static let titleInset: CGFloat = 34
+    static let savedAs = "control"
 
     init(model: Model) {
         super.init(
@@ -35,7 +37,7 @@ final class ControlPanel: NSPanel {
         minSize = NSSize(width: 300, height: 240)
         contentView = FirstClickView(rootView: ControlView(model: model))
         placeAtFirst()
-        setFrameAutosaveName("control")
+        placeWhereLeft()
         pin(model.isPinned)
     }
 
@@ -45,6 +47,18 @@ final class ControlPanel: NSPanel {
         guard let area = NSScreen.main?.visibleFrame else { return }
         let margin: CGFloat = 16
         setFrameTopLeftPoint(NSPoint(x: area.maxX - Self.size.width - margin, y: area.maxY - margin))
+    }
+
+    /// macOS saves a window's place together with the free room of its screen,
+    /// and knows the screen again by that alone. Once the Dock or the menu bar has
+    /// come or gone there, macOS takes the screen for gone and puts the window on
+    /// the main one; so where macOS moved the window, its place is looked up here.
+    private func placeWhereLeft() {
+        let left = UserDefaults.standard.string(forKey: "NSWindow Frame \(Self.savedAs)").flatMap(savedFrame)
+        setFrameAutosaveName(Self.savedAs)
+        let rooms = NSScreen.screens.map { Room(frame: $0.frame, usable: $0.visibleFrame) }
+        guard let left, frame != left, let kept = placeKept(left, in: rooms) else { return }
+        setFrame(kept, display: false)
     }
 
     func pin(_ isPinned: Bool) {

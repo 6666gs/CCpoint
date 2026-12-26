@@ -14,3 +14,19 @@ func keepsTitleClearOfButtons() throws {
     #expect(panel.standardWindowButton(.closeButton)?.isHidden == false)
     #expect(try #require(ends.max()) < ControlPanel.titleInset)
 }
+
+// Saved with more room than the screen has now, as it is once the Dock moves
+// there: macOS alone would then put the window somewhere else.
+@Test("程序坞或菜单栏变过，重新打开时窗口还在原处") @MainActor
+func staysWhereItWasLeft() throws {
+    let key = "NSWindow Frame \(ControlPanel.savedAs)"
+    let before = UserDefaults.standard.string(forKey: key)
+    defer { UserDefaults.standard.set(before, forKey: key) }
+    let room = try #require(NSScreen.main).visibleFrame
+    let left = NSRect(x: room.minX + 120, y: room.minY + 40, width: 380, height: 500)
+    let numbers = [left.minX, left.minY, left.width, left.height, room.minX, room.minY, room.width + 57, room.height]
+    UserDefaults.standard.set(numbers.map { "\(Int($0))" }.joined(separator: " ") + " ", forKey: key)
+    let home = FileManager.default.temporaryDirectory.appending(path: "ccpoint-\(UUID().uuidString)")
+    let panel = ControlPanel(model: Model(files: Files(home: home), isPinned: true))
+    #expect(panel.frame == left)
+}
