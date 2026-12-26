@@ -2,6 +2,14 @@
 
 版本号写在 `plugin/.claude-plugin/plugin.json`，插件和总控窗口共用。
 
+## 0.4.0 — 2026-12-25
+
+- 界面有了英文：Mac 的语言里有中文就用中文，否则用英文。总览页最下面和总控窗口的右键菜单都可以换，换一处两边都变。
+- 英文界面写下的思维链文件用英文标题（`# Why`、`# Steps`）；两种标题的文件都能读，换语言不影响已经写好的内容。
+- 脚本的提示同时写中文和英文。
+
+*English: the interface now speaks English. It follows the languages of your Mac, and can be switched at the foot of the overview or in the menu of the control window.*
+
 ## 0.3.0 — 2026-12-25
 
 第一个公开的版本。

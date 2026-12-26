@@ -23,6 +23,12 @@ issue 和 PR 用中文或英文都可以。改动比较大时，先开 issue 说
 
 设计文档在 `docs/superpowers/`，做过的取舍在 `docs/notes/decisions.md`，桌面版的实际行为在 `docs/notes/probe-results.md`。改行为之前值得先看一眼。
 
+## 界面文字
+
+界面上的字都在两个文件里，每种语言一份：插件的在 `plugin/lib/words.ts`，总控窗口的在 `app/Sources/ControlCore/Words.swift`。写在别处的中文会让测试失败。加了一句却漏了某种语言，类型检查或编译通不过。
+
+要加一种新语言，在这两个文件里各加一份，再改 `plugin/lib/language.ts` 和 `Language.swift` 里的判断规则（两边必须一致），以及 `plugin/lib/document.ts` 里的文件标题。**已有的文件标题不能改**，别人存下的文件靠它才读得出来。
+
 ## 在自己的 Claude 里试插件
 
 把代码文件夹链接过去（在仓库里运行）。从 marketplace 装过的要先卸载（`claude plugin uninstall ccpoint@ccpoint`），否则只会加载那一份，你的改动不起作用：
@@ -51,7 +57,7 @@ rm ~/.claude/skills/ccpoint
 swift build --package-path app && CCPOINT_HOME="$PWD/app/Tests/Fixtures" app/.build/debug/CCpointControl --snapshot out.png
 ```
 
-还可以加 `--dark`、`--height 700`、`--expand <会话编号>`。
+还可以加 `--dark`、`--height 700`、`--expand <会话编号>`。想看英文界面，在那个文件夹里放一个内容为 `{"language":"en"}` 的 `language.json`。
 
 ## 检查
 

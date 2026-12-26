@@ -26,16 +26,16 @@ find_claude() {
 
 check_plugin() {
   if [ -n "${CCPOINT_CLAUDE:-}" ] && [ ! -x "$CCPOINT_CLAUDE" ]; then
-    echo "CCPOINT_CLAUDE 指定的文件不存在或不能运行：$CCPOINT_CLAUDE" >&2
+    echo "CCPOINT_CLAUDE 指定的文件不存在或不能运行 / No such program: $CCPOINT_CLAUDE" >&2
     exit 1
   fi
   found=$(find_claude)
   CLAUDE=$(printf '%s' "$found" | cut -f2)
   version=$(printf '%s' "$found" | cut -f1)
-  [ -n "$CLAUDE" ] || { echo '找不到 Claude Code：请安装 Claude 桌面版，或用 CCPOINT_CLAUDE 指定它的路径' >&2; exit 1; }
+  [ -n "$CLAUDE" ] || { echo '找不到 Claude Code：请安装 Claude 桌面版，或用 CCPOINT_CLAUDE 指定它的路径 / Claude Code not found: install the desktop app, or name it in CCPOINT_CLAUDE' >&2; exit 1; }
   needed=$(sed -n 's/.*"claude-code": *">=\([0-9.]*\)".*/\1/p' plugin/.claude-plugin/plugin.json)
   if [ "$(printf '%s\n%s\n' "$needed" "$version" | oldest_first | head -n 1)" != "$needed" ]; then
-    echo "Claude Code $version 太旧，需要 $needed 或更新的版本：$CLAUDE" >&2
+    echo "Claude Code $version 太旧，需要 $needed 或更新的版本 / is too old, $needed or later is needed: $CLAUDE" >&2
     exit 1
   fi
   echo "== 用 Claude Code $version"
@@ -53,7 +53,7 @@ check_plugin() {
 check_node() {
   # Older ones cannot run TypeScript files as they are.
   node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 18) ? 0 : 1)' 2>/dev/null ||
-    { echo '需要 Node.js 22.18 或更新的版本' >&2; exit 1; }
+    { echo '需要 Node.js 22.18 或更新的版本 / Node.js 22.18 or later is needed' >&2; exit 1; }
   echo '== 纯函数测试'
   node --test --experimental-test-coverage --test-coverage-include='plugin/lib/**' --test-coverage-include='plugin/hooks/{storage,host}.ts' \
     --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 \
@@ -70,7 +70,7 @@ check_app() {
     console.log(((100 * sum("covered")) / sum("count")).toFixed(1))
   ' "$(swift test --package-path app --show-codecov-path)")
   echo "ControlCore 行覆盖率 $covered%"
-  awk -v covered="$covered" 'BEGIN { exit !(covered >= 90) }' || { echo '低于 90%' >&2; exit 1; }
+  awk -v covered="$covered" 'BEGIN { exit !(covered >= 90) }' || { echo '低于 90% / below 90%' >&2; exit 1; }
 }
 
 case "${1:-all}" in
@@ -78,5 +78,5 @@ case "${1:-all}" in
   node) check_node ;;
   app) check_app ;;
   all) check_plugin; check_node; check_app ;;
-  *) echo "用法：scripts/check.sh [plugin|node|app]" >&2; exit 2 ;;
+  *) echo "用法 / Usage: scripts/check.sh [plugin|node|app]" >&2; exit 2 ;;
 esac

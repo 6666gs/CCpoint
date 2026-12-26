@@ -1,12 +1,12 @@
 {
   "name": "ccpoint",
-  "description": "给每个 Claude 会话配一条可以随时改的思维链，并跟进所有会话",
+  "description": "An editable chain of steps beside each Claude session, and an overview of them all / 给每个 Claude 会话配一条可以随时改的思维链，并跟进所有会话",
   "owner": { "name": "6666gs", "url": "https://github.com/6666gs" },
   "plugins": [
     {
       "name": "ccpoint",
       "source": "./plugin",
-      "description": "给每个重要会话配一条可以随时改的思维链，并在总览页跟进所有会话"
+      "description": "An editable chain of steps beside each Claude session, and an overview of them all / 给每个重要会话配一条可以随时改的思维链，并在总览页跟进所有会话"
     }
   ]
 }

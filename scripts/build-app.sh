@@ -8,20 +8,20 @@ fail() { echo "$1" >&2; exit 1; }
 
 case "${1:-}" in
   '' | --install) ;;
-  *) echo '用法：scripts/build-app.sh [--install]' >&2; exit 2 ;;
+  *) echo '用法 / Usage: scripts/build-app.sh [--install]' >&2; exit 2 ;;
 esac
 
-[ "$(uname -s)" = Darwin ] || fail '总控窗口只能在 macOS 上构建和运行'
-[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || fail '需要 macOS 14 或更新的系统'
-xcode-select -p >/dev/null 2>&1 || fail '缺少苹果的命令行工具，先运行：xcode-select --install'
+[ "$(uname -s)" = Darwin ] || fail '总控窗口只能在 macOS 上构建和运行 / The control window builds and runs on macOS only'
+[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || fail '需要 macOS 14 或更新的系统 / macOS 14 or later is needed'
+xcode-select -p >/dev/null 2>&1 || fail '缺少苹果的命令行工具，先运行 / Command Line Tools are missing, first run: xcode-select --install'
 swift_major=$(swift --version 2>/dev/null | sed -n 's/.*Swift version \([0-9]*\).*/\1/p' | head -n 1)
-[ "${swift_major:-0}" -ge 6 ] || fail '需要 Swift 6：请把 Xcode 或命令行工具更新到 16 或更新的版本'
+[ "${swift_major:-0}" -ge 6 ] || fail '需要 Swift 6：请把 Xcode 或命令行工具更新到 16 或更新的版本 / Swift 6 is needed: update Xcode or the Command Line Tools to 16 or later'
 
 name='CCpoint 总控.app'
 bundle="app/.build/$name"
 installed="$HOME/Applications/$name"
 if [ "${1:-}" = --install ] && pgrep -f "$installed/Contents/MacOS/CCpointControl" >/dev/null; then
-  fail '总控正在运行：请先右键点菜单栏图标，选“退出总控”，再运行一次'
+  fail '总控正在运行：请先右键点菜单栏图标，选“退出总控”，再运行一次 / The control window is running: right-click its menu bar icon, choose Quit Control, then run this again'
 fi
 
 swift build --package-path app --configuration release --product CCpointControl
@@ -56,7 +56,7 @@ codesign --verify --strict "$bundle"
 if [ "${1:-}" = --install ]; then
   mkdir -p "$HOME/Applications"
   ditto "$bundle" "$installed"
-  echo "已装到：$installed"
+  echo "已装到 / Installed: $installed"
 else
   echo "$bundle"
 fi
