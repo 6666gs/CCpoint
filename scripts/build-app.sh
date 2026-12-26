@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the control window as an app: app/.build/CCpoint 总控.app
-# With --install it also puts it in ~/Applications.
+# With --install it also puts it in ~/Applications and opens it, in place of
+# the one that runs there.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -20,9 +21,20 @@ swift_major=$(swift --version 2>/dev/null | sed -n 's/.*Swift version \([0-9]*\)
 name='CCpoint 总控.app'
 bundle="app/.build/$name"
 installed="$HOME/Applications/$name"
-if [ "${1:-}" = --install ] && pgrep -f "$installed/Contents/MacOS/CCpointControl" >/dev/null; then
-  fail '总控正在运行：请先右键点菜单栏图标，选“退出总控”，再运行一次 / The control window is running: right-click its menu bar icon, choose Quit Control, then run this again'
-fi
+running="$installed/Contents/MacOS/CCpointControl"
+
+# Only the installed copy, by its whole path. It writes its files whole, so it
+# can be stopped at any moment. Not by an Apple event: macOS would first ask
+# whether this terminal may control other apps.
+quit_installed() {
+  pkill -f "$running" || return 0
+  tries=0
+  while pgrep -f "$running" >/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -le 50 ] || fail '旧的总控没有退出，请右键点菜单栏图标，选“退出总控”，再运行一次 / The old control window did not quit: right-click its menu bar icon, choose Quit Control, then run this again'
+    sleep 0.1
+  done
+}
 
 swift build --package-path app --configuration release --product CCpointControl
 bin=$(swift build --package-path app --configuration release --show-bin-path)
@@ -55,8 +67,10 @@ codesign --verify --strict "$bundle"
 
 if [ "${1:-}" = --install ]; then
   mkdir -p "$HOME/Applications"
+  quit_installed
   ditto "$bundle" "$installed"
   echo "已装到 / Installed: $installed"
+  open "$installed" || echo '没能自动打开，请手动打开它 / Could not open it, please open it yourself' >&2
 else
   echo "$bundle"
 fi

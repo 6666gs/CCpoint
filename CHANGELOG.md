@@ -2,6 +2,13 @@
 
 版本号写在 `plugin/.claude-plugin/plugin.json`，插件和总控窗口共用。
 
+## 0.4.1 — 2026-12-25
+
+- 修复总控窗口的标题和左上角的按钮重叠。用不上的最小化和缩放按钮不再显示。
+- `scripts/build-app.sh --install` 会自动退出旧版，装好后重新打开；构建失败时旧版照常运行。
+
+*English: the title of the control window no longer overlaps the window buttons, and `--install` now quits the old version and opens the new one.*
+
 ## 0.4.0 — 2026-12-25
 
 - 界面有了英文：Mac 的语言里有中文就用中文，否则用英文。总览页最下面和总控窗口的右键菜单都可以换，换一处两边都变。

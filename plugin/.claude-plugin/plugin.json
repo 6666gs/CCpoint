@@ -1,6 +1,6 @@
 {
   "name": "ccpoint",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "types": "./types/index.d.ts",
   "description": "An editable chain of steps beside each Claude session, and an overview of them all / 给每个重要会话配一条可以随时改的思维链，并在总览页跟进所有会话",
   "author": { "name": "6666gs", "url": "https://github.com/6666gs" },

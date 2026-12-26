@@ -54,7 +54,7 @@ If you have never installed Apple's Command Line Tools, run this and follow the 
 xcode-select --install
 ```
 
-Then download the code and build it into your own Applications folder. The first build takes about a minute.
+Then download the code and build it into your own Applications folder. It opens when it is ready. The first build takes about a minute.
 
 ```bash
 git clone https://github.com/6666gs/CCpoint.git
@@ -62,10 +62,6 @@ git clone https://github.com/6666gs/CCpoint.git
 
 ```bash
 CCpoint/scripts/build-app.sh --install
-```
-
-```bash
-open "$HOME/Applications/CCpoint 总控.app"
 ```
 
 In Finder the app is called **CCpoint 总控** in either language. It is built on your own Mac, so macOS does not block it as software from an unknown developer.
@@ -78,7 +74,7 @@ The plugin (this and the other `claude` commands run in a terminal; here is [how
 claude plugin marketplace update ccpoint && claude plugin update ccpoint@ccpoint
 ```
 
-The control window: right-click its menu bar icon and quit it, then run this in the folder you downloaded:
+The control window: run this in the folder you downloaded. It quits the old version and opens the new one.
 
 ```bash
 git pull && scripts/build-app.sh --install

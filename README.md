@@ -54,7 +54,7 @@ claude plugin install ccpoint --marketplace 6666gs/CCpoint
 xcode-select --install
 ```
 
-下载代码，构建并装进个人的应用程序文件夹。第一次构建大约一分钟：
+下载代码，构建并装进个人的应用程序文件夹，装好后会自动打开。第一次构建大约一分钟：
 
 ```bash
 git clone https://github.com/6666gs/CCpoint.git
@@ -62,10 +62,6 @@ git clone https://github.com/6666gs/CCpoint.git
 
 ```bash
 CCpoint/scripts/build-app.sh --install
-```
-
-```bash
-open "$HOME/Applications/CCpoint 总控.app"
 ```
 
 程序在你自己的电脑上构建，所以不会被 macOS 当成来路不明的软件拦下。
@@ -78,7 +74,7 @@ open "$HOME/Applications/CCpoint 总控.app"
 claude plugin marketplace update ccpoint && claude plugin update ccpoint@ccpoint
 ```
 
-总控窗口：先右键点菜单栏图标退出，再在代码文件夹里运行：
+总控窗口：在代码文件夹里运行，它会退出旧版，装好后重新打开：
 
 ```bash
 git pull && scripts/build-app.sh --install
