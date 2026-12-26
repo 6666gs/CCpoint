@@ -8,15 +8,16 @@ export const CHAIN = `/h/.claude/ccpoint/chains/${KEY}.md`
 export const BOARD = '/h/.claude/ccpoint/board.json'
 export const WINDOW = '/h/.claude/ccpoint/window.json'
 export const TURN = '/h/.claude/ccpoint/turn.json'
+export const LANGUAGE = '/h/.claude/ccpoint/language.json'
 export const AUTO = `/h/.claude/ccpoint/auto/${KEY}.json`
 
 export type World = ReturnType<typeof world>
 
-export function world(on: On, options: { now?: number; store?: Record<string, unknown>; meta?: unknown } = {}) {
+export function world(on: On, options: { now?: number; store?: Record<string, unknown>; meta?: unknown; languages?: string } = {}) {
   const files = new Map<string, { text: string; version: number }>()
   const asked = {
     toasts: [] as string[], runs: [] as (readonly string[])[], fills: [] as { text: string; mode?: string }[],
-    copies: [] as string[], opened: [] as string[], focused: [] as string[], submits: 0, invalidations: 0, lists: 0, logs: [] as string[],
+    copies: [] as string[], opened: [] as string[], focused: [] as string[], submits: 0, invalidations: 0, commands: {} as Record<string, string | undefined>, titles: [] as (string | undefined)[], lists: 0, logs: [] as string[],
   }
   const control = { isFilled: true, isWriteBroken: false, isReadBroken: false, isCopied: true, focusDeny: undefined as string | undefined, meta: options.meta ?? { title: '题' }, panes: [] as string[], status: 'idle' as 'idle' | 'busy' | 'waiting', isMetaStuck: false, turns: 1, rows: [] as SessionMessage[] | 'broken', sessions: [] as unknown, isListStuck: false, brokenPath: undefined as string | undefined, single: {} as Record<string, unknown> }
   let version = 0
@@ -36,10 +37,10 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
   on('session.state', (_, e) => ({ status: e.status }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('prompt.submit', (_, e) => { asked.submits += 1; return { text: e.text } })
-  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('command.register', (_, e) => { asked.commands[e.name] = e.description; return { value: { command: e.name } } })
   on('ui.toast', (_, e) => { asked.toasts.push(String(e.text)); return { value: undefined } })
   on('ui.log', (_, e) => { asked.logs.push(e.text); return { value: undefined } })
-  on('ui.open', (_, e) => { asked.opened.push(e.id); return { value: { isPlaced: true } } })
+  on('ui.open', (_, e) => { asked.opened.push(e.id); asked.titles.push(e.title); return { value: { isPlaced: true } } })
   on('ui.panes', () => ({
     value: control.panes.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })),
   }))
@@ -49,6 +50,9 @@ export function world(on: On, options: { now?: number; store?: Record<string, un
   on('ui.copy', (_, e) => { asked.copies.push(e.text); return { value: control.isCopied ? { isCopied: true } : { isCopied: false, reason: 'refused' } } })
   on('prompt.fill', (_, e) => { asked.fills.push(e); return { isFilled: control.isFilled, text: '', cursor: 0 } })
   on('process.run', (_, e) => {
+    if (e.argv[0] === 'defaults') {
+      return { value: { exitCode: 0, stdout: options.languages ?? '(\n    "zh-Hans-CN"\n)', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     asked.runs.push(e.argv)
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })

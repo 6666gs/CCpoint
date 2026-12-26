@@ -27,9 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel?.pin(isPinned)
         }
         model.onBadge = { [weak self] in self?.showBadge($0) }
+        model.onLanguage = { [weak self] in self?.name($0) }
         hotKey = HotKey { [weak panel] in panel?.toggle() }
         if hotKey == nil {
-            model.hotKeyIsTaken(HotKey.name)
+            model.hotKeyIsTaken()
         }
         model.start()
         panel.orderFrontRegardless()
@@ -44,19 +45,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func addStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "CCpoint 总控")
         item.button?.imagePosition = .imageLeading
         item.button?.target = self
         item.button?.action = #selector(clickStatusItem)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem = item
+        name(model.words)
+    }
+
+    private func name(_ words: Words) {
+        panel?.title = words.appName
+        statusItem?.button?.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: words.appName)
     }
 
     private func showBadge(_ count: Int) {
         let title = count == 0 ? "" : "\(count)"
-        guard let button = statusItem?.button, button.title != title else { return }
+        let toolTip = model.words.waitingCount(count)
+        guard let button = statusItem?.button, button.title != title || button.toolTip != toolTip else { return }
         button.title = title
-        button.toolTip = count == 0 ? "没有会话在等你" : "\(count) 个会话在等你"
+        button.toolTip = toolTip
     }
 
     @objc private func clickStatusItem() {
@@ -68,17 +75,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func showMenu() {
+    func makeMenu() -> NSMenu {
         let menu = NSMenu()
-        let login = NSMenuItem(title: "开机启动", action: #selector(toggleLogin), keyEquivalent: "")
+        let login = NSMenuItem(title: model.words.openAtLogin, action: #selector(toggleLogin), keyEquivalent: "")
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        let quit = NSMenuItem(title: "退出总控", action: #selector(quit), keyEquivalent: "")
-        for item in [login, .separator(), quit] {
+        let quit = NSMenuItem(title: model.words.quit, action: #selector(quit), keyEquivalent: "")
+        let languages = Language.allCases.map { language in
+            let item = NSMenuItem(title: language.name, action: #selector(chooseLanguage), keyEquivalent: "")
+            item.state = language == model.language ? .on : .off
+            item.representedObject = language
+            return item
+        }
+        for item in [login, .separator()] + languages + [.separator(), quit] {
             item.target = self
             menu.addItem(item)
         }
+
+        return menu
+    }
+
+    private func showMenu() {
         guard let button = statusItem?.button else { return }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+        makeMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
     }
 
     @objc private func toggleLogin() {
@@ -89,9 +107,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try SMAppService.mainApp.register()
             }
         } catch {
-            model.say("没能更改开机启动：\(error.localizedDescription)")
+            model.say(model.words.loginNotChanged + error.localizedDescription)
             panel?.orderFrontRegardless()
         }
+    }
+
+    @objc private func chooseLanguage(_ item: NSMenuItem) {
+        guard let language = item.representedObject as? Language else { return }
+        model.choose(language)
     }
 
     @objc private func quit() {

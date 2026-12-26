@@ -7,6 +7,7 @@ import type { ChainDocument } from '../lib/document.ts'
 import { excerpt, firstLine, panelStatus } from '../lib/record.ts'
 import type { AutoRecord, LastTurn } from '../lib/record.ts'
 import { sessionKey } from './host.ts'
+import { refreshLanguage } from './language.ts'
 import { drawOthers } from './overview.tsx'
 import {
   addingValue, addStep, adoptDraft, closeAdding, currentPanel, fieldValues, fillStep, findDraft, finishStep, flushPanel,
@@ -16,8 +17,7 @@ import type { Draft, Panel } from './panel-state.ts'
 import { PANEL_ID } from './panes.ts'
 import { loadRecord } from './storage.ts'
 import { noteFolded, noteFollowUp, notePanel } from './tracking.ts'
-
-const TITLE = '思维链'
+import { words } from './words.ts'
 
 type Seat = { readonly isFocused: boolean; readonly placement: string }
 type Kit = Pick<Elements['desktop'], 'Box' | 'Button' | 'Input' | 'Markdown' | 'Text'>
@@ -30,7 +30,7 @@ const STEP_MAX_LINES = 1000
 let isExpanded = false
 
 export async function openPanel($: EngineInterface): Promise<void> {
-  await $.ui.open({ id: PANEL_ID, title: TITLE, focus: true })
+  await $.ui.open({ id: PANEL_ID, title: words().chain, focus: true })
   void notePanel($, await sessionKey($), true)
   $.ui.invalidate('ui.render')
 }
@@ -42,7 +42,7 @@ async function followUp($: EngineInterface, key: string): Promise<void> {
 
 function drawStatus($: EngineInterface, kit: Kit, record: AutoRecord, now: number) {
   const { Box, Button, Text } = kit
-  const { label, detail, needsFollowUp } = panelStatus(record, now)
+  const { label, detail, needsFollowUp } = panelStatus(record, now, words())
 
   return (
     <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="sm">
@@ -50,7 +50,7 @@ function drawStatus($: EngineInterface, kit: Kit, record: AutoRecord, now: numbe
         <Text bold>{label}</Text>
         {detail !== '' && <Text dimColor>{detail}</Text>}
       </Box>
-      {needsFollowUp && <Button key="followed" onPress={() => followUp($, record.key)}>标为已跟进</Button>}
+      {needsFollowUp && <Button key="followed" onPress={() => followUp($, record.key)}>{words().markFollowedUp}</Button>}
     </Box>
   )
 }
@@ -61,8 +61,8 @@ function drawDraft($: EngineInterface, kit: Kit, draft: Draft) {
 
   return (
     <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="sm">
-      <Text dimColor wrap="truncate-end">{`上次写好没发出去的：${excerpt(about, 40)}`}</Text>
-      <Button key="adopt" onPress={() => adoptDraft($, draft)}>拿过来用</Button>
+      <Text dimColor wrap="truncate-end">{`${words().unsentDraft}${excerpt(about, 40)}`}</Text>
+      <Button key="adopt" onPress={() => adoptDraft($, draft)}>{words().useDraft}</Button>
     </Box>
   )
 }
@@ -73,7 +73,7 @@ async function focusField($: EngineInterface, key: 'chain' | 'next'): Promise<vo
     .focus({ requestId: PANEL_ID, key })
     .catch((error: unknown) => ({ deny: String(error) }))
   if (deny !== undefined) {
-    $.ui.log(`CCpoint 没能把光标移到输入框（${key}）：${deny}`)
+    $.ui.log(`${words().log.focus(key)}${deny}`)
   }
 }
 
@@ -106,27 +106,27 @@ function drawEditor($: EngineInterface, kit: Kit, values: ChainDocument) {
 
   return (
     <Box flexDirection="column" gap="sm">
-      <Text bold>为什么做</Text>
+      <Text bold>{words().why}</Text>
       <Input
         key="why"
         rows={3}
         value={values.why}
-        placeholder="为什么开这个会话？想要什么结果？"
-        submitLabel="下一栏"
+        placeholder={words().whyHint}
+        submitLabel={words().nextField}
         onInput={value => typeInto($, 'why', value)}
         onSubmit={value => goToChain($, value)}
       />
-      <Text bold>思维链</Text>
+      <Text bold>{words().steps}</Text>
       <Input
         key="chain"
         rows={12}
         value={values.chain}
-        placeholder={'第一步做什么\n拿到结果后\n  如果……就……\n  否则……'}
-        submitLabel="完成编辑"
+        placeholder={words().stepsHint}
+        submitLabel={words().finishEditing}
         onInput={value => typeInto($, 'chain', value)}
         onSubmit={value => finishEditing($, value)}
       />
-      <Text dimColor size="footnote">自动保存。一行一步，行首空格表示属于上一步</Text>
+      <Text dimColor size="footnote">{words().editingHelp}</Text>
     </Box>
   )
 }
@@ -136,7 +136,7 @@ function drawGlance(kit: Kit, { doc }: Panel) {
   const step = currentStep(doc.chain)
   const glance = step === undefined ? firstLine(doc.why) : `▶ ${step.text}`
 
-  return <Text wrap="truncate-end">{glance === '' ? '思维链' : glance}</Text>
+  return <Text wrap="truncate-end">{glance === '' ? words().chain : glance}</Text>
 }
 
 async function toggleNotes($: EngineInterface, { key, doc }: Panel, step: Step): Promise<void> {
@@ -152,7 +152,7 @@ function drawNotes($: EngineInterface, kit: Kit, panel: Panel, step: Step, folde
     <Box flexDirection="column" gap="xs">
       <Box flexDirection="row">
         <Button key={`fold-${step.index}`} plain dimColor onPress={() => toggleNotes($, panel, step)}>
-          {isAway ? `▸ 展开 ${step.notes.length} 条子条目` : '▾ 收起子条目'}
+          {isAway ? words().subItemsHidden(step.notes.length) : words().hideSubItems}
         </Button>
       </Box>
       {!isAway && step.notes.map(note => <Text dimColor maxLines={STEP_MAX_LINES}>{note}</Text>)}
@@ -175,13 +175,13 @@ function drawStep($: EngineInterface, kit: Kit, surface: RenderSurface, panel: P
       </Box>
       <Box flexDirection="column" flexGrow={1} gap="xs">
         <Button key={`step-${step.index}`} plain dimColor={step.mark === 'done'} onPress={() => pickStep($, step.index)}>
-          <Box><Text maxLines={STEP_MAX_LINES}>{step.text === '' ? '（空）' : step.text}</Text></Box>
+          <Box><Text maxLines={STEP_MAX_LINES}>{step.text === '' ? words().emptyStep : step.text}</Text></Box>
         </Button>
         {step.notes.length > 0 && drawNotes($, kit, panel, step, folded)}
         {isCurrent && (
           <Box flexDirection="row" gap="sm">
-            <Button key="done" onPress={() => finishStep($, step.index)}>完成</Button>
-            <Button key="fill" onPress={() => fillStep($, step.index, surface)}>填进输入框</Button>
+            <Button key="done" onPress={() => finishStep($, step.index)}>{words().done}</Button>
+            <Button key="fill" onPress={() => fillStep($, step.index, surface)}>{words().fillPrompt}</Button>
           </Box>
         )}
       </Box>
@@ -196,8 +196,8 @@ function drawFoot($: EngineInterface, kit: Kit, next: string | undefined) {
   if (next === undefined) {
     return (
       <Box flexDirection="row" gap="sm">
-        <Button key="add" onPress={() => startAdding($)}>＋ 加一步</Button>
-        <Button key="edit" onPress={() => startEditing($)}>编辑</Button>
+        <Button key="add" onPress={() => startAdding($)}>{words().addStep}</Button>
+        <Button key="edit" onPress={() => startEditing($)}>{words().edit}</Button>
       </Box>
     )
   }
@@ -208,12 +208,12 @@ function drawFoot($: EngineInterface, kit: Kit, next: string | undefined) {
         key="next"
         rows={2}
         value={next}
-        placeholder="下一步做什么？按 Enter 加上"
+        placeholder={words().nextStepHint}
         onInput={typeAdding}
         onSubmit={value => addStep($, value)}
       />
       <Box flexDirection="row">
-        <Button key="cancel-add" plain dimColor onPress={() => closeAdding($)}>取消</Button>
+        <Button key="cancel-add" plain dimColor onPress={() => closeAdding($)}>{words().cancel}</Button>
       </Box>
     </Box>
   )
@@ -227,14 +227,14 @@ function drawChain($: EngineInterface, kit: Kit, surface: RenderSurface, panel: 
 
   return (
     <Box flexDirection="column" gap="sm">
-      <Text bold>为什么做</Text>
-      <Text dimColor={doc.why.trim() === ''}>{doc.why.trim() === '' ? '（还没写）' : doc.why}</Text>
+      <Text bold>{words().why}</Text>
+      <Text dimColor={doc.why.trim() === ''}>{doc.why.trim() === '' ? words().notWritten : doc.why}</Text>
       <Box flexDirection="row" alignItems="center" gap="sm">
-        <Text bold>思维链</Text>
-        {current !== undefined && <Text dimColor>{`第 ${current.index + 1} 步，共 ${steps.length} 步`}</Text>}
+        <Text bold>{words().steps}</Text>
+        {current !== undefined && <Text dimColor>{words().stepOf(current.index + 1, steps.length)}</Text>}
       </Box>
-      {steps.length === 0 ? <Text dimColor>（还没写）</Text> : steps.map(step => drawStep($, kit, surface, panel, step, folded))}
-      {steps.length > 0 && current === undefined && <Text dimColor>点一步，标记现在走到哪</Text>}
+      {steps.length === 0 ? <Text dimColor>{words().notWritten}</Text> : steps.map(step => drawStep($, kit, surface, panel, step, folded))}
+      {steps.length > 0 && current === undefined && <Text dimColor>{words().pickCurrent}</Text>}
       {drawFoot($, kit, next)}
     </Box>
   )
@@ -253,7 +253,7 @@ function drawResult($: EngineInterface, kit: Kit, turn: LastTurn, title: string)
     <Box flexDirection="column" gap="sm">
       <Box flexDirection="row" justifyContent="space-between" alignItems="center">
         <Text bold>{title}</Text>
-        {hasMore && <Button key="expand" onPress={toggle}>{isExpanded ? '收起' : '展开'}</Button>}
+        {hasMore && <Button key="expand" onPress={toggle}>{isExpanded ? words().showLess : words().showAll}</Button>}
       </Box>
       {isExpanded && hasMore ? <Markdown text={turn.answer} /> : <Text>{short}</Text>}
     </Box>
@@ -265,8 +265,8 @@ function drawSaveFailure(kit: Kit, { saver }: Panel) {
 
   return (
     <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-      <Text color="error">没有保存成功，文字还在这里</Text>
-      <Button key="retry" onPress={() => saver.retry()}>重试</Button>
+      <Text color="error">{words().notSaved}</Text>
+      <Button key="retry" onPress={() => saver.retry()}>{words().retry}</Button>
     </Box>
   )
 }
@@ -274,12 +274,12 @@ function drawSaveFailure(kit: Kit, { saver }: Panel) {
 async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface, seat: Seat) {
   const { Box, Text } = kit
   const panel = await currentPanel($).catch((error: unknown) => {
-    $.ui.log(`CCpoint 读不出思维链：${String(error)}`)
+    $.ui.log(`${words().log.chain}${String(error)}`)
 
     return undefined
   })
   if (panel === undefined) {
-    return <Text color="error">读不出这个会话的思维链文件。文件没有被改动，请检查 ~/.claude/ccpoint 的权限。</Text>
+    return <Text color="error">{words().chainUnreadable}</Text>
   }
   if (seat.placement === 'widget') {
     // No field is on screen here: the next one drawn starts from what was typed.
@@ -292,11 +292,11 @@ async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface, s
   const now = await $.clock.now()
   const draft = panel.isEditing && isEmptyDocument(panel.doc) ? await findDraft($).catch(() => undefined) : undefined
   const others = await drawOthers($, kit).catch((error: unknown) => {
-    $.ui.log(`CCpoint 没能列出其他会话：${String(error)}`)
+    $.ui.log(`${words().log.others}${String(error)}`)
 
     return null
   })
-  const resultTitle = record?.status === 'idle' ? '本轮结果' : '上一轮结果'
+  const resultTitle = record?.status === 'idle' ? words().latestResult : words().previousResult
 
   return (
     <Box flexDirection="column" gap="md">
@@ -315,15 +315,15 @@ async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface, s
 async function reopen($: EngineInterface): Promise<void> {
   const record = await loadRecord($, await sessionKey($))
   if (record?.isPaneOpen === true) {
-    await $.ui.open({ id: PANEL_ID, title: TITLE })
+    await $.ui.open({ id: PANEL_ID, title: words().chain })
   }
 }
 
 export async function startPanel($: EngineInterface): Promise<void> {
   resetPanel()
   isExpanded = false
-  await $.command.register({ name: 'chain', description: '打开这个会话的思维链', immediate: true })
-  void reopen($).catch((error: unknown) => $.ui.log(`CCpoint 没能恢复面板：${String(error)}`))
+  await $.command.register({ name: 'chain', description: words().chainCommand, immediate: true })
+  void reopen($).catch((error: unknown) => $.ui.log(`${words().log.reopen}${String(error)}`))
 }
 
 export function registerPanel(on: On): void {
@@ -348,11 +348,12 @@ export function registerPanel(on: On): void {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANEL_ID }, async ($, e) => {
+    await refreshLanguage($)
     // A phone reaches the session over the internet; the notes stay here.
     if (e.surface === 'mobile') {
       const { Text } = $.ui.resolve(e)
 
-      return <Text dimColor>思维链只在电脑上显示</Text>
+      return <Text dimColor>{words().onlyOnComputer}</Text>
     }
 
     return drawPanel($, $.ui.resolve(e), e.surface, e.props)

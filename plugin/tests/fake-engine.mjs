@@ -1,8 +1,10 @@
 // The slice of `$` the storage and host modules use, in memory. Files carry a
 // version that moves on every write, as `$.fs` keeps one.
-export function fakeEngine({ env = { HOME: '/h' }, now = Date.UTC(2026, 11, 22, 4, 5, 6), sessionId = 'cli-1' } = {}) {
+export function fakeEngine({ env = { HOME: '/h' }, now = Date.UTC(2026, 11, 22, 4, 5, 6), sessionId = 'cli-1', ...rest } = {}) {
+  // What macOS lists as the person's languages; undefined where it cannot say.
+  const languages = 'languages' in rest ? rest.languages : '(\n    "zh-Hans-CN"\n)\n'
   const files = new Map()
-  const log = { writes: [], toasts: [], logs: [], runs: [], calls: [], timers: [] }
+  const log = { writes: [], toasts: [], logs: [], runs: [], calls: [], timers: [], languageAsks: 0 }
   const control = { failWrites: 0, beforeWrite: undefined, now, mcp: undefined, exitCode: 0 }
   let version = 0
   const put = (path, text) => files.set(path, { text, version: (version += 1) })
@@ -22,6 +24,10 @@ export function fakeEngine({ env = { HOME: '/h' }, now = Date.UTC(2026, 11, 22, 
     ui: { toast: text => log.toasts.push(text), log: text => log.logs.push(text), invalidate: () => undefined },
     process: {
       run: async argv => {
+        if (argv[0] === 'defaults') {
+          log.languageAsks += 1
+          return { exitCode: languages === undefined ? 1 : 0, stdout: languages ?? '', stderr: '' }
+        }
         log.runs.push(argv)
         return { exitCode: control.exitCode, stdout: '', stderr: '' }
       },

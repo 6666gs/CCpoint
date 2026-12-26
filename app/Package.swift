@@ -8,5 +8,6 @@ let package = Package(
         .target(name: "ControlCore"),
         .executableTarget(name: "CCpointControl", dependencies: ["ControlCore"]),
         .testTarget(name: "ControlCoreTests", dependencies: ["ControlCore"]),
+        .testTarget(name: "CCpointControlTests", dependencies: ["CCpointControl", "ControlCore"]),
     ]
 )

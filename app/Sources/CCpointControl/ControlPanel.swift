@@ -19,7 +19,7 @@ final class ControlPanel: NSPanel {
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered, defer: false
         )
-        title = "CCpoint 总控"
+        title = model.words.appName
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isReleasedWhenClosed = false

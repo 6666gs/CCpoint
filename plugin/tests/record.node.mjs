@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   agoText, describeState, displayName, excerpt, groupOf, isStale, newRecord, panelStatus, parseRecord, sortForOverview, STALE_MS,
 } from '../lib/record.ts'
+import { WORDS } from '../lib/words.ts'
 
 const NOW = 1_000_000
 const make = (fields = {}) => ({ ...newRecord('local_a', '项目甲', NOW), ...fields })
@@ -92,27 +93,27 @@ test('名称：有标题用标题，否则用文件夹加为什么做的第一�
 test('多久以前', () => {
   const minute = 60_000
   assert.deepEqual(
-    [-5, 0, minute - 1, minute, 59 * minute, 60 * minute, 47 * 60 * minute, 48 * 60 * minute].map(agoText),
+    [-5, 0, minute - 1, minute, 59 * minute, 60 * minute, 47 * 60 * minute, 48 * 60 * minute].map(elapsed => agoText(elapsed, WORDS.zh)),
     ['刚刚', '刚刚', '刚刚', '1 分钟前', '59 分钟前', '1 小时前', '47 小时前', '2 天前'],
   )
 })
 
 test('状态说明：不说“跑完了”，没动静的说状态未知', () => {
   const ago = NOW - 12 * 60_000
-  assert.equal(describeState(make({ status: 'waiting' }), NOW), 'Claude 在等你批准或回答')
-  assert.equal(describeState(make({ status: 'busy' }), NOW), '正在运行')
-  assert.equal(describeState(make({ status: 'busy', heartbeatAt: OLD }), NOW), '状态未知')
-  assert.equal(describeState(make({ lastTurn: turn(ago) }), NOW), '本轮已结束 · 12 分钟前')
-  assert.equal(describeState(make({ lastTurn: { ...turn(ago), reason: 'aborted' } }), NOW), '被中断 · 12 分钟前')
-  assert.equal(describeState(make({ lastTurn: { ...turn(ago), reason: 'error' } }), NOW), '出错 · 12 分钟前')
-  assert.equal(describeState(make(), NOW), '还没有结果')
+  assert.equal(describeState(make({ status: 'waiting' }), NOW, WORDS.zh), 'Claude 在等你批准或回答')
+  assert.equal(describeState(make({ status: 'busy' }), NOW, WORDS.zh), '正在运行')
+  assert.equal(describeState(make({ status: 'busy', heartbeatAt: OLD }), NOW, WORDS.zh), '状态未知')
+  assert.equal(describeState(make({ lastTurn: turn(ago) }), NOW, WORDS.zh), '本轮已结束 · 12 分钟前')
+  assert.equal(describeState(make({ lastTurn: { ...turn(ago), reason: 'aborted' } }), NOW, WORDS.zh), '被中断 · 12 分钟前')
+  assert.equal(describeState(make({ lastTurn: { ...turn(ago), reason: 'error' } }), NOW, WORDS.zh), '出错 · 12 分钟前')
+  assert.equal(describeState(make(), NOW, WORDS.zh), '还没有结果')
 })
 
 test('面板上的状态：说明要不要你跟进，时间用几点几分', () => {
   const ended = { lastTurn: turn(NOW - 5) }
   const at = new Date(NOW - 5)
   const time = [at.getHours(), at.getMinutes()].map(n => String(n).padStart(2, '0')).join(':')
-  const status = fields => panelStatus(make(fields), NOW)
+  const status = fields => panelStatus(make(fields), NOW, WORDS.zh)
   assert.deepEqual(status(ended), { label: '待跟进', detail: `本轮已结束 ${time}`, needsFollowUp: true })
   assert.deepEqual(status({ ...ended, followedUpAt: NOW }), { label: '已跟进', detail: `本轮已结束 ${time}`, needsFollowUp: false })
   assert.deepEqual(status({ status: 'busy' }), { label: '运行中', detail: '', needsFollowUp: false })
@@ -124,5 +125,13 @@ test('面板上的状态：说明要不要你跟进，时间用几点几分', ()
 test('草稿标记能存能读，写错类型的读不出来', () => {
   assert.equal(parseRecord(JSON.stringify(make({ isDraft: true }))).isDraft, true)
   assert.equal(parseRecord(JSON.stringify(make({ isDraft: 'x' }))), undefined)
-  assert.equal(describeState(make({ isDraft: true }), NOW), '还没发出第一条消息')
+  assert.equal(describeState(make({ isDraft: true }), NOW, WORDS.zh), '还没发出第一条消息')
+})
+
+test('英文界面里的状态', () => {
+  const ago = NOW - 12 * 60_000
+  assert.equal(describeState(make({ status: 'waiting' }), NOW, WORDS.en), 'Claude is waiting for your approval or answer')
+  assert.equal(describeState(make({ lastTurn: turn(ago) }), NOW, WORDS.en), 'Turn ended · 12 min ago')
+  assert.equal(agoText(3 * 24 * 60 * 60_000, WORDS.en), '3 days ago')
+  assert.equal(panelStatus(make({ status: 'busy' }), NOW, WORDS.en).label, 'Running')
 })

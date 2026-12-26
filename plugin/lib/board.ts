@@ -1,7 +1,9 @@
 import { currentStep, parseChain } from './chain.ts'
-import { displayName, excerpt, groupOf, TURN_WORDS, wasSeenTo } from './record.ts'
+import { displayName, excerpt, groupOf, turnText, wasSeenTo } from './record.ts'
+import { inWordsOf } from './words.ts'
 import type { ChainDocument } from './document.ts'
 import type { AutoRecord } from './record.ts'
+import type { Words } from './words.ts'
 
 // The board is every session at a glance, for the control window outside the
 // app: what the app says of each session, put together with what the person
@@ -182,24 +184,26 @@ type Known = {
   // Set by hand in the window, so it holds without the leeway a record needs.
   readonly markedAt: number
   readonly now: number
+  readonly words: Words
 }
 
-function recordStanding(record: AutoRecord, now: number): Standing | undefined {
+function recordStanding(record: AutoRecord, { now, words: { state } }: Known): Standing | undefined {
   const group = groupOf(record, now)
   if (group === 'waiting') {
-    return { group, state: '在等你批准或回答', at: record.statusAt }
+    return { group, state: state.needsAnswer, at: record.statusAt }
   }
 
-  return group === 'busy' ? { group, state: '正在回答', at: record.statusAt } : undefined
+  return group === 'busy' ? { group, state: state.answering, at: record.statusAt } : undefined
 }
 
 // What the last board said, where the app cannot say now: all of it for a short
 // while, then only what cannot have changed without the session stirring.
-function carriedStanding({ session, record, previous, followedAt, now }: Known): Standing | undefined {
+function carriedStanding({ session, record, previous, followedAt, now, words }: Known): Standing | undefined {
   if (previous === undefined) {
     return undefined
   }
-  const { group, state, at } = previous
+  const { group, at } = previous
+  const state = inWordsOf(words, previous.state)
   if (group === 'followUp' && followedAt >= at) {
     return undefined
   }
@@ -213,65 +217,65 @@ function carriedStanding({ session, record, previous, followedAt, now }: Known):
 }
 
 function unsaidStanding(known: Known): Standing | undefined {
-  const { session, record, now } = known
-  const standing = (record && recordStanding(record, now)) ?? carriedStanding(known)
+  const { session, record, words } = known
+  const standing = (record && recordStanding(record, known)) ?? carriedStanding(known)
   if (standing !== undefined || record !== undefined || !session.isRunning) {
     return standing
   }
 
-  return { group: 'busy', state: '在运行或在等你，暂时分不清', at: session.lastActivityAt }
+  return { group: 'busy', state: words.state.unclear, at: session.lastActivityAt }
 }
 
 // What is going on right now, by the app's word; by the plugin's own where the
 // app's window cannot say. Undefined for a session at rest.
 function liveStanding(known: Known): Standing | undefined {
-  const { session, record, now } = known
+  const { session, record, now, words: { state } } = known
   const at = session.lastActivityAt
   switch (session.state) {
     case 'needs_input':
-      return { group: 'waiting', state: '在等你批准或回答', at }
+      return { group: 'waiting', state: state.needsAnswer, at }
     case 'failed':
-      return { group: 'waiting', state: '运行失败', at }
+      return { group: 'waiting', state: state.failed, at }
     case 'working':
-      return { group: 'busy', state: session.isRunning ? '正在回答' : '已答完，后台任务还在跑', at }
+      return { group: 'busy', state: session.isRunning ? state.answering : state.background, at }
     case undefined:
       return unsaidStanding(known)
     default:
-      return record !== undefined && now - record.statusAt < SETTLING_MS ? recordStanding(record, now) : undefined
+      return record !== undefined && now - record.statusAt < SETTLING_MS ? recordStanding(record, known) : undefined
   }
 }
 
 // A record still busy or waiting for a session at rest: its turn was cut off,
 // and nobody has noted it, as no plugin runs there now.
-function cutOffStanding(record: AutoRecord, { session, followedAt, markedAt, now }: Known): Standing {
+function cutOffStanding(record: AutoRecord, { session, followedAt, markedAt, now, words: { state } }: Known): Standing {
   const at = record.heartbeatAt
   if (markedAt >= at || wasSeenTo({ ...record, followedUpAt: followedAt }, now)) {
-    return { group: 'recent', state: '已跟进', at: Math.max(at, followedAt) }
+    return { group: 'recent', state: state.followedUp, at: Math.max(at, followedAt) }
   }
 
-  return { group: 'followUp', state: session.state === undefined ? '状态未知' : TURN_WORDS.aborted, at }
+  return { group: 'followUp', state: session.state === undefined ? state.unknown : state.interrupted, at }
 }
 
 function restStanding(known: Known): Standing {
-  const { session, record, followedAt } = known
+  const { session, record, followedAt, words } = known
   if (record !== undefined && record.status !== 'idle') {
     return cutOffStanding(record, known)
   }
   const turn = record?.lastTurn
   if (turn !== undefined) {
     return turn.endedAt > followedAt
-      ? { group: 'followUp', state: TURN_WORDS[turn.reason], at: turn.endedAt }
-      : { group: 'recent', state: '已跟进', at: Math.max(turn.endedAt, followedAt) }
+      ? { group: 'followUp', state: turnText(turn.reason, words), at: turn.endedAt }
+      : { group: 'recent', state: words.state.followedUp, at: Math.max(turn.endedAt, followedAt) }
   }
   const at = session.lastActivityAt
   if (session.state === 'unread' && at > followedAt) {
-    return { group: 'followUp', state: '有新结果，还没看', at }
+    return { group: 'followUp', state: words.state.unseen, at }
   }
   if (followedAt > at) {
-    return { group: 'recent', state: '已跟进', at: followedAt }
+    return { group: 'recent', state: words.state.followedUp, at: followedAt }
   }
 
-  return { group: 'recent', state: session.state === undefined ? '状态未知' : '空闲', at }
+  return { group: 'recent', state: session.state === undefined ? words.state.unknown : words.state.idle, at }
 }
 
 type BoardInput = {
@@ -282,6 +286,7 @@ type BoardInput = {
   // The rows of the board this one takes the place of.
   readonly previous: readonly BoardRow[]
   readonly now: number
+  readonly words: Words
 }
 
 function rowOf(session: AppSession, input: BoardInput): BoardRow {
@@ -290,7 +295,7 @@ function rowOf(session: AppSession, input: BoardInput): BoardRow {
   const previous = input.previous.find(own => own.key === session.key)
   const markedAt = input.followed[session.key] ?? 0
   const followedAt = Math.max(record?.followedUpAt ?? 0, markedAt)
-  const known: Known = { session, record, previous, followedAt, markedAt, now: input.now }
+  const known: Known = { session, record, previous, followedAt, markedAt, now: input.now, words: input.words }
   const step = currentStep(chain)
   const fallback = record === undefined ? session.folder : displayName({ ...record, title: undefined }, why)
 

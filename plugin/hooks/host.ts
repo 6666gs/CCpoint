@@ -2,6 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { parseSessions } from '../lib/board.ts'
 import type { AppSession } from '../lib/board.ts'
+import { words } from './words.ts'
 
 // What only the desktop app knows about a session: its own id for it, its
 // title, whether another session started it, and how to bring it to the front.
@@ -37,7 +38,7 @@ export async function sessionKey($: Pick<EngineInterface, 'env' | 'session'>): P
   }
   const id = await $.session.id()
   if (!PLAIN_KEY.test(id)) {
-    throw new Error('这个会话没有可用的编号')
+    throw new Error(words().cause.noKey)
   }
 
   return id
@@ -57,7 +58,7 @@ export async function openSession($: Pick<EngineInterface, 'process' | 'ui'>, ke
       () => false,
     ))
   if (!isOpened) {
-    $.ui.toast('没能跳转过去，请从侧边栏打开这个会话')
+    $.ui.toast(words().notJumped)
   }
 }
 

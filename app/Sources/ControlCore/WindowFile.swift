@@ -42,8 +42,13 @@ extension WindowFile: Codable {
     }
 }
 
+private struct Choice: Codable {
+    let language: Language
+}
+
 /// The folder shared with the plugin. The board is only ever read here, and
-/// `window.json` only ever written here.
+/// `window.json` only ever written here; `language.json` is written by whichever
+/// side the person picks a language in.
 public struct Files: Sendable {
     private let home: URL
 
@@ -71,9 +76,24 @@ public struct Files: Sendable {
     }
 
     public func write(_ window: WindowFile) throws {
+        try write(window, to: "window.json")
+    }
+
+    /// Nil until the person picks one, here or in the plugin.
+    public func readLanguage() -> Language? {
+        let data = try? Data(contentsOf: home.appending(path: "language.json"))
+
+        return data.flatMap { try? JSONDecoder().decode(Choice.self, from: $0) }?.language
+    }
+
+    public func write(_ language: Language) throws {
+        try write(Choice(language: language), to: "language.json")
+    }
+
+    private func write(_ value: some Encodable, to name: String) throws {
         try FileManager.default.createDirectory(
             at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
-        try JSONEncoder().encode(window).write(to: home.appending(path: "window.json"), options: .atomic)
+        try JSONEncoder().encode(value).write(to: home.appending(path: name), options: .atomic)
     }
 }

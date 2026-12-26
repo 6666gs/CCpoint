@@ -6,6 +6,7 @@ import { afterRestart, HEARTBEAT_MS } from '../lib/record.ts'
 import type { AutoRecord, LastTurn } from '../lib/record.ts'
 import { folderName, sessionKey, sessionMeta } from './host.ts'
 import { ensureRecord, loadDocument, updateRecord } from './storage.ts'
+import { words } from './words.ts'
 
 // Notes what this session is doing in its own record. A session nobody wrote a
 // chain for has no record, and nothing here makes one. None of it may hold up
@@ -29,7 +30,7 @@ function inOrder($: EngineInterface, work: () => Promise<unknown>): Promise<void
   tail = tail
     .then(work)
     .then(() => undefined)
-    .catch((error: unknown) => $.ui.log(`CCpoint 没记上会话状态：${String(error)}`))
+    .catch((error: unknown) => $.ui.log(`${words().log.state}${String(error)}`))
 
   return tail
 }
@@ -153,7 +154,7 @@ async function finalAnswer($: EngineInterface): Promise<string | undefined> {
 
     return last?.role === 'assistant' && last.toolUses.length === 0 && last.text !== '' ? last.text : undefined
   } catch (error) {
-    $.ui.log(`CCpoint 读不到对话的最后一条：${String(error)}`)
+    $.ui.log(`${words().log.lastMessage}${String(error)}`)
 
     return undefined
   }
@@ -185,7 +186,7 @@ export function startTracking($: EngineInterface): void {
   live = { status: 'idle', statusAt: 0, heartbeatAt: 0 }
   heartbeat?.cancel()
   heartbeat = undefined
-  void pickUp($).catch((error: unknown) => $.ui.log(`CCpoint 没能接上会话状态：${String(error)}`))
+  void pickUp($).catch((error: unknown) => $.ui.log(`${words().log.pickUp}${String(error)}`))
 }
 
 async function noteTurn($: EngineInterface, lastTurn: LastTurn): Promise<void> {

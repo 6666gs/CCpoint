@@ -4,9 +4,11 @@ import { currentStep } from '../lib/chain.ts'
 import { isEmptyDocument } from '../lib/document.ts'
 import { excerpt } from '../lib/record.ts'
 import { sessionKey, sessionMeta } from './host.ts'
+import { refreshLanguage } from './language.ts'
 import { openPanel } from './panel.tsx'
 import { PANEL_ID } from './panes.ts'
 import { loadDocument } from './storage.ts'
+import { words } from './words.ts'
 
 // One line above the prompt box: the way in while a task has just been sent,
 // and afterwards where the chain stands while its panel is closed.
@@ -38,7 +40,7 @@ async function bandOf($: EngineInterface): Promise<Band> {
   }
   const step = currentStep(doc.chain)
 
-  return { label: step === undefined ? '思维链' : `▶ ${excerpt(step.text, LABEL_LENGTH)}` }
+  return { label: step === undefined ? words().chain : `▶ ${excerpt(step.text, LABEL_LENGTH)}` }
 }
 
 async function dismiss($: EngineInterface): Promise<void> {
@@ -51,8 +53,9 @@ export function registerBand(on: On): void {
     if (e.props.hasSurvey || e.surface === 'mobile') {
       return next(e)
     }
+    await refreshLanguage($)
     const band = await bandOf($).catch((error: unknown): Band => {
-      $.ui.log(`CCpoint 没能显示输入框上方的入口：${String(error)}`)
+      $.ui.log(`${words().log.band}${String(error)}`)
 
       return 'none'
     })
@@ -63,8 +66,8 @@ export function registerBand(on: On): void {
     if (band === 'invite') {
       return (
         <Box flexDirection="row" gap="sm">
-          <Button key="write" plain onPress={() => openPanel($)}>＋ 写思路</Button>
-          <Button key="dismiss" plain dimColor onPress={() => dismiss($)}>不再显示</Button>
+          <Button key="write" plain onPress={() => openPanel($)}>{words().writeChain}</Button>
+          <Button key="dismiss" plain dimColor onPress={() => dismiss($)}>{words().dontShowAgain}</Button>
         </Box>
       )
     }

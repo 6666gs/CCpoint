@@ -30,7 +30,7 @@ test('连续保存三次：最后写的是第三次，写入不超过两次', as
   const saver = createSaver($, KEY, 0, () => undefined)
   saver.save(doc('一')); saver.save(doc('二')); saver.save(doc('三'))
   await saver.flush()
-  assert.equal(text(CHAIN), serializeDocument(doc('三')))
+  assert.equal(text(CHAIN), serializeDocument(doc('三'), 'zh'))
   assert.ok(log.writes.length <= 2, `写了 ${log.writes.length} 次`)
   assert.equal(saver.state(), 'saved')
 })
@@ -46,7 +46,7 @@ test('写不进去时标为失败，重试后写入最新内容', async () => {
   saver.retry()
   await saver.flush()
   assert.equal(saver.state(), 'saved')
-  assert.equal(text(CHAIN), serializeDocument(doc('重要')))
+  assert.equal(text(CHAIN), serializeDocument(doc('重要'), 'zh'))
 })
 
 test('失败后继续打字，也会自动存上最新内容', async () => {
@@ -57,7 +57,7 @@ test('失败后继续打字，也会自动存上最新内容', async () => {
   await saver.flush()
   saver.save(doc('一二'))
   await saver.flush()
-  assert.equal(text(CHAIN), serializeDocument(doc('一二')))
+  assert.equal(text(CHAIN), serializeDocument(doc('一二'), 'zh'))
 })
 
 test('没有失败时重试什么也不做', async () => {
@@ -70,13 +70,13 @@ test('没有失败时重试什么也不做', async () => {
 
 test('别处改过文件：两份都留下，并提示', async () => {
   const { $, put, files, log, text } = fakeEngine()
-  put(CHAIN, serializeDocument(doc('原来')))
+  put(CHAIN, serializeDocument(doc('原来'), 'zh'))
   const { version } = await loadDocument($, KEY)
   put(CHAIN, '在别处改的')
   const saver = createSaver($, KEY, version, () => undefined)
   saver.save(doc('面板里的'))
   await saver.flush()
-  assert.equal(text(CHAIN), serializeDocument(doc('面板里的')))
+  assert.equal(text(CHAIN), serializeDocument(doc('面板里的'), 'zh'))
   assert.equal(conflicts(files).length, 1)
   assert.match(conflicts(files)[0], /local_a1\.外部修改-\d{8}-\d{6}\.md$/)
   assert.equal(text(conflicts(files)[0]), '在别处改的')
@@ -95,7 +95,7 @@ test('同一秒里冲突两次，两份都留下', async () => {
 
 test('别处的内容和要存的一样，不算冲突', async () => {
   const { $, put, files } = fakeEngine()
-  put(CHAIN, serializeDocument(doc('同')))
+  put(CHAIN, serializeDocument(doc('同'), 'zh'))
   const saver = createSaver($, KEY, 0, () => undefined)
   saver.save(doc('同'))
   await saver.flush()
@@ -105,13 +105,13 @@ test('别处的内容和要存的一样，不算冲突', async () => {
 
 test('文件在别处被删掉，重新写出来', async () => {
   const { $, put, files, text } = fakeEngine()
-  put(CHAIN, serializeDocument(doc('原来')))
+  put(CHAIN, serializeDocument(doc('原来'), 'zh'))
   const { version } = await loadDocument($, KEY)
   files.delete(CHAIN)
   const saver = createSaver($, KEY, version, () => undefined)
   saver.save(doc('还在'))
   await saver.flush()
-  assert.equal(text(CHAIN), serializeDocument(doc('还在')))
+  assert.equal(text(CHAIN), serializeDocument(doc('还在'), 'zh'))
 })
 
 test('备份外部内容失败时，不覆盖原文件', async () => {
@@ -221,7 +221,7 @@ test('没存上时提示一次，并自动重试到存上为止', async () => {
   log.timers[1].fn()
   await saver.flush()
   assert.equal(saver.state(), 'saved')
-  assert.equal(text(CHAIN), serializeDocument(doc('重要')))
+  assert.equal(text(CHAIN), serializeDocument(doc('重要'), 'zh'))
   assert.deepEqual(log.toasts, ['思维链没有保存成功，会自动重试'])
 })
 
@@ -242,7 +242,7 @@ test('一直失败时，状态变化只通知一次', async () => {
 test('留下上一版', async () => {
   const { $, text } = fakeEngine()
   await keepPrevious($, KEY, doc('很长的上一版'))
-  assert.equal(text(PREVIOUS), serializeDocument(doc('很长的上一版')))
+  assert.equal(text(PREVIOUS), serializeDocument(doc('很长的上一版'), 'zh'))
 })
 
 test('看板：没有时读不到，写入带版本，别的会话抢先就不写', async () => {

@@ -42,7 +42,7 @@ private struct Header: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("总控").fontWeight(.semibold)
+            Text(model.words.title).fontWeight(.semibold)
             Spacer()
             Text(model.screen.updated).font(.system(size: 11)).foregroundStyle(.secondary)
             Button { model.isPinned.toggle() } label: {
@@ -52,8 +52,8 @@ private struct Header: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(model.isPinned ? "窗口始终在最前面，点一下取消" : "点一下让窗口始终在最前面")
-            .accessibilityLabel("始终置顶")
+            .help(model.isPinned ? model.words.unpin : model.words.pin)
+            .accessibilityLabel(model.words.alwaysOnTop)
             .accessibilityAddTraits(model.isPinned ? .isSelected : [])
         }
         // The close button sits at the left of this row.
@@ -113,8 +113,8 @@ private struct LineView: View {
             HStack(alignment: .top, spacing: 6) {
                 Button { model.jump(to: line.id) } label: { summary }
                     .buttonStyle(.plain)
-                    .help("打开这个会话")
-                    .accessibilityHint("跳到 Claude 里的这个会话")
+                    .help(model.words.openSession)
+                    .accessibilityHint(model.words.jumpHint)
                 if line.canExpand {
                     expander
                 }
@@ -151,7 +151,7 @@ private struct LineView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isExpanded ? "收起详情" : "展开详情")
+        .accessibilityLabel(isExpanded ? model.words.hideDetails : model.words.showDetails)
     }
 }
 
@@ -162,18 +162,18 @@ private struct DetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if line.row.why != "" {
-                part("为什么做") { Text(line.row.why) }
+                part(model.words.why) { Text(line.row.why) }
             }
             if line.row.chain != "" {
-                part("思维链") { ChainText(chain: line.row.chain) }
+                part(model.words.steps) { ChainText(chain: line.row.chain) }
             }
             if line.row.answer != "" {
-                part("这轮结果") { Text(line.row.answer) }
+                part(model.words.result) { Text(line.row.answer) }
             }
             HStack(spacing: 8) {
-                Button("打开会话") { model.jump(to: line.id) }
+                Button(model.words.openSession) { model.jump(to: line.id) }
                 if line.canFollow {
-                    Button("标为已跟进") { model.follow(line.id) }
+                    Button(model.words.markFollowedUp) { model.follow(line.id) }
                 }
             }
             .controlSize(.small)

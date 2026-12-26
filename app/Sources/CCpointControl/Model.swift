@@ -12,8 +12,9 @@ final class Model {
     private(set) var screen: Screen
     /// Something that went wrong with what the person just did.
     private(set) var message: String?
-    /// Something that stays wrong until it is put right.
-    private(set) var warning: String?
+    private(set) var language: Language
+    private var fileError: String?
+    private var isHotKeyTaken = false
     private(set) var expanded: Set<String> = []
     var isPinned: Bool {
         didSet { onPin(isPinned) }
@@ -21,11 +22,10 @@ final class Model {
 
     @ObservationIgnored var onPin: (Bool) -> Void = { _ in }
     @ObservationIgnored var onBadge: (Int) -> Void = { _ in }
+    @ObservationIgnored var onLanguage: (Words) -> Void = { _ in }
     @ObservationIgnored private let files: Files
     @ObservationIgnored private var board: Board?
     @ObservationIgnored private var window: WindowFile
-    @ObservationIgnored private var hotKeyWarning: String?
-    @ObservationIgnored private var fileWarning: String?
     @ObservationIgnored private var messageUntil = Date.distantPast
     @ObservationIgnored private var timer: Timer?
 
@@ -34,7 +34,24 @@ final class Model {
         self.isPinned = isPinned
         window = files.readWindow()
         board = files.readBoard()
-        screen = makeScreen(board: board, followed: window.followed, now: Date())
+        let language = Self.spoken(files)
+        self.language = language
+        screen = makeScreen(board: board, followed: window.followed, now: Date(), words: .of(language))
+    }
+
+    var words: Words { .of(language) }
+
+    /// Something that stays wrong until it is put right.
+    var warning: String? {
+        if let fileError {
+            return words.cannotWrite + fileError
+        }
+
+        return isHotKeyTaken ? words.hotKeyTaken(HotKey.name) : nil
+    }
+
+    private static func spoken(_ files: Files) -> Language {
+        files.readLanguage() ?? .among(Locale.preferredLanguages)
     }
 
     func start() {
@@ -51,6 +68,7 @@ final class Model {
             tell(window.seen(at: now))
         }
         board = files.readBoard() ?? board
+        speak(Self.spoken(files))
         if message != nil, now >= messageUntil {
             message = nil
         }
@@ -58,7 +76,7 @@ final class Model {
     }
 
     private func redraw(_ now: Date = Date()) {
-        let next = makeScreen(board: board, followed: window.followed, now: now)
+        let next = makeScreen(board: board, followed: window.followed, now: now, words: words)
         if next != screen {
             screen = next
         }
@@ -71,23 +89,37 @@ final class Model {
         window = next
         do {
             try files.write(next)
-            fileWarning = nil
+            note(fileError: nil)
         } catch {
-            fileWarning = "写不进数据文件夹，内容不会更新：\(error.localizedDescription)"
-        }
-        showWarning()
-    }
-
-    private func showWarning() {
-        let next = fileWarning ?? hotKeyWarning
-        if next != warning {
-            warning = next
+            note(fileError: error.localizedDescription)
         }
     }
 
-    func hotKeyIsTaken(_ name: String) {
-        hotKeyWarning = "\(name) 被别的软件占用了，请点菜单栏图标打开"
-        showWarning()
+    private func note(fileError next: String?) {
+        if next != fileError {
+            fileError = next
+        }
+    }
+
+    func hotKeyIsTaken() {
+        isHotKeyTaken = true
+    }
+
+    private func speak(_ next: Language) {
+        guard next != language else { return }
+        language = next
+        onLanguage(words)
+    }
+
+    /// The plugin reads the same file, and follows within seconds.
+    func choose(_ next: Language) {
+        do {
+            try files.write(next)
+            speak(next)
+            redraw()
+        } catch {
+            say(words.languageNotSaved + error.localizedDescription)
+        }
     }
 
     func say(_ text: String) {
@@ -106,14 +138,14 @@ final class Model {
 
     func jump(to key: String) {
         guard let url = sessionURL(key) else {
-            say("这个会话没有可用的编号，请在 Claude 侧边栏里打开")
+            say(words.noKey)
             return
         }
         Task {
             do {
                 _ = try await NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
             } catch {
-                say("没能跳过去，请在 Claude 侧边栏里打开")
+                say(words.notJumped)
             }
         }
     }

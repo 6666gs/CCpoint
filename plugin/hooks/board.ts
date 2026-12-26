@@ -6,7 +6,9 @@ import type { ChainDocument } from '../lib/document.ts'
 import { groupOf, sortForOverview } from '../lib/record.ts'
 import type { AutoRecord } from '../lib/record.ts'
 import { appSessions, askAnew, hostKey, sessionKey } from './host.ts'
+import { refreshLanguage } from './language.ts'
 import { listRecords, loadDocument, loadShared, saveBoard, takeTurn, updateRecord } from './storage.ts'
+import { words } from './words.ts'
 
 // Keeps the board fresh for the control window. Every session's plugin looks
 // every five seconds, and the one that takes the turn asks the app and writes
@@ -36,7 +38,7 @@ async function loadDocs($: EngineInterface, records: readonly AutoRecord[]): Pro
   const load = ({ key }: AutoRecord): Promise<readonly [string, ChainDocument]> =>
     loadDocument($, key).then(
       ({ doc }) => [key, doc] as const,
-      () => [key, { why: '（读不出这个会话的思维链文件）', chain: '' }] as const,
+      () => [key, { why: words().thisChainUnreadable, chain: '' }] as const,
     )
 
   return new Map(await Promise.all(records.map(load)))
@@ -65,16 +67,17 @@ async function publish($: EngineInterface, now: number): Promise<void> {
   if (isFresh(before, now) || !(await takeTurn($, FRESH_MS))) {
     return
   }
+  await refreshLanguage($)
   const { records } = await listRecords($)
   const unsettled = sortForOverview(records, now).filter(record => !record.isDraft && groupOf(record, now) !== 'other')
   const sessions = await appSessions($, await sessionKey($), unsettled.map(({ key }) => key))
   if (sessions === undefined) {
-    throw new Error('桌面版没有给出会话列表')
+    throw new Error(words().cause.noSessions)
   }
   const kept = records.filter(record => !record.isRemoved && sessions.some(session => session.key === record.key))
   await takeOverMarks($, kept, window.followed)
   const docs = await loadDocs($, kept)
-  const board = buildBoard({ sessions, records, docs, followed: window.followed, previous: before?.rows ?? [], now })
+  const board = buildBoard({ sessions, records, docs, followed: window.followed, previous: before?.rows ?? [], now, words: words() })
   await saveBoard($, board, standing?.version ?? 0)
   hasComplained = false
   failures = 0
@@ -102,7 +105,7 @@ async function look($: EngineInterface): Promise<void> {
     sitOut()
     if (!hasComplained) {
       hasComplained = true
-      $.ui.log(`CCpoint 没能更新总控看板：${String(error)}`)
+      $.ui.log(`${words().log.board}${String(error)}`)
     }
   } finally {
     if (running === run) {

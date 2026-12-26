@@ -33,29 +33,29 @@ public struct Line: Equatable, Sendable, Identifiable {
     public var id: String { row.key }
 }
 
-public func ageText(_ seconds: TimeInterval) -> String {
+public func ageText(_ seconds: TimeInterval, _ words: Words) -> String {
     switch seconds {
-    case ..<60: "刚刚"
-    case ..<hour: "\(Int(seconds / 60)) 分钟前"
-    case ..<(2 * day): "\(Int(seconds / hour)) 小时前"
-    default: "\(Int(seconds / day)) 天前"
+    case ..<60: words.justNow
+    case ..<hour: words.minutesAgo(Int(seconds / 60))
+    case ..<(2 * day): words.hoursAgo(Int(seconds / hour))
+    default: words.daysAgo(Int(seconds / day))
     }
 }
 
-private func timeText(_ date: Date, now: Date) -> String {
+private func timeText(_ date: Date, now: Date, _ words: Words) -> String {
     let isToday = Calendar.current.isDate(date, inSameDayAs: now)
     let parts = Calendar.current.dateComponents([.month, .day, .hour, .minute], from: date)
     let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
 
-    return isToday ? time : "\(parts.month ?? 0)月\(parts.day ?? 0)日 \(time)"
+    return isToday ? time : "\(words.monthDay(parts.month ?? 1, parts.day ?? 1)) \(time)"
 }
 
-private func stepText(_ row: Row) -> String? {
+private func stepText(_ row: Row, _ words: Words) -> String? {
     if row.stepNumber > 0 {
-        return "第 \(row.stepNumber) 步，共 \(row.stepCount) 步：\(row.step)"
+        return words.stepOf(row.stepNumber, row.stepCount, row.step)
     }
 
-    return row.stepCount > 0 ? "共 \(row.stepCount) 步，没有标当前步骤" : nil
+    return row.stepCount > 0 ? words.stepsUnmarked(row.stepCount) : nil
 }
 
 /// One row with what the person did here since the plugin last looked, and with
@@ -65,17 +65,19 @@ private struct Judged {
     let kind: ScreenSection.Kind
     let state: String
     let at: Date
+    let words: Words
 
-    init(_ row: Row, followedAt: Date?, isStale: Bool, now: Date) {
+    init(_ row: Row, followedAt: Date?, isStale: Bool, now: Date, words: Words) {
         self.row = row
+        self.words = words
         if row.group == .followUp, let followedAt, followedAt >= row.at {
-            (kind, state, at) = (.recent, "已跟进 · \(ageText(now.timeIntervalSince(followedAt)))", followedAt)
+            (kind, state, at) = (.recent, "\(words.followedUp) · \(ageText(now.timeIntervalSince(followedAt), words))", followedAt)
             return
         }
-        let age = ageText(now.timeIntervalSince(row.at))
+        let age = ageText(now.timeIntervalSince(row.at), words)
         at = row.at
         switch row.group {
-        case .busy where isStale: (kind, state) = (.unknown, "\(age)还在运行")
+        case .busy where isStale: (kind, state) = (.unknown, words.stillRunning(age))
         case .busy: (kind, state) = (.busy, row.state)
         case .waiting: (kind, state) = (.waiting, "\(row.state) · \(age)")
         case .followUp: (kind, state) = (.followUp, "\(row.state) · \(age)")
@@ -89,16 +91,19 @@ private struct Judged {
         return Line(
             row: row,
             state: [row.folder, state].filter { $0 != "" }.joined(separator: " · "),
-            step: stepText(row),
+            step: stepText(row, words),
             canFollow: kind == .followUp,
             canExpand: hasDetail || kind == .followUp
         )
     }
 }
 
-private let sectionTitles: [(ScreenSection.Kind, String)] = [
-    (.waiting, "等你处理"), (.followUp, "待跟进"), (.busy, "运行中"), (.unknown, "状态未知"), (.recent, "最近"),
-]
+private func sectionTitles(_ words: Words) -> [(ScreenSection.Kind, String)] {
+    [
+        (.waiting, words.waiting), (.followUp, words.followUp), (.busy, words.busy), (.unknown, words.unknown),
+        (.recent, words.recent),
+    ]
+}
 
 /// The newest first. A running session's time moves with every step it takes,
 /// so those keep the order of their names and stay where the person aims.
@@ -110,14 +115,14 @@ private func isBefore(_ a: Judged, _ b: Judged) -> Bool {
     return a.at > b.at
 }
 
-public func makeScreen(board: Board?, followed: [String: Date], now: Date) -> Screen {
+public func makeScreen(board: Board?, followed: [String: Date], now: Date, words: Words) -> Screen {
     guard let board else {
-        return Screen(sections: [], badge: 0, updated: "还没有数据", notice: "在 Claude 里打开任意一个会话，这里就会开始更新")
+        return Screen(sections: [], badge: 0, updated: words.noData, notice: words.openAnySession)
     }
     let age = now.timeIntervalSince(board.updatedAt)
     let isStale = abs(age) > staleAfter
-    let judged = board.rows.map { Judged($0, followedAt: followed[$0.key], isStale: isStale, now: now) }
-    let sections = sectionTitles.compactMap { kind, title -> ScreenSection? in
+    let judged = board.rows.map { Judged($0, followedAt: followed[$0.key], isStale: isStale, now: now, words: words) }
+    let sections = sectionTitles(words).compactMap { kind, title -> ScreenSection? in
         let own = judged.filter { $0.kind == kind }.sorted(by: isBefore)
 
         return own.isEmpty ? nil : ScreenSection(kind: kind, title: title, lines: own.map(\.line))
@@ -126,7 +131,7 @@ public func makeScreen(board: Board?, followed: [String: Date], now: Date) -> Sc
     return Screen(
         sections: sections,
         badge: judged.count { $0.kind == .waiting || $0.kind == .followUp },
-        updated: isStale ? "上次更新 \(timeText(board.updatedAt, now: now))" : "刚刚更新",
-        notice: board.rows.isEmpty ? "最近 3 天没有会话" : nil
+        updated: isStale ? "\(words.lastUpdated) \(timeText(board.updatedAt, now: now, words))" : words.justUpdated,
+        notice: board.rows.isEmpty ? words.noSessions : nil
     )
 }

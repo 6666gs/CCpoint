@@ -6,6 +6,7 @@ import { parseDocument, serializeDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
 import { newRecord, parseRecord } from '../lib/record.ts'
 import type { AutoRecord } from '../lib/record.ts'
+import { language, words } from './words.ts'
 
 // Two files per session, so that nothing automatic can ever write over what
 // the person typed:
@@ -14,6 +15,8 @@ import type { AutoRecord } from '../lib/record.ts'
 // And two for the control window outside the app, each written by one side:
 //   ~/.claude/ccpoint/board.json        every session at a glance, by the plugin
 //   ~/.claude/ccpoint/window.json       that it is open and what it marked, by it
+// One that either side writes, whichever the person last picked in:
+//   ~/.claude/ccpoint/language.json     the language to speak, once picked
 // And one between the sessions themselves:
 //   ~/.claude/ccpoint/turn.json         when one last set out to update the board
 
@@ -35,7 +38,7 @@ const RETRY_MS = 5_000
 async function rootOf($: Pick<Disk, 'env'>): Promise<string> {
   const home = await $.env.get('HOME')
   if (home === undefined || home === '') {
-    throw new Error('没有设置 HOME，不知道把思维链存到哪里')
+    throw new Error(words().cause.noHome)
   }
 
   return `${home.replace(/\/+$/u, '')}/.claude/ccpoint`
@@ -53,7 +56,7 @@ async function readVersioned($: Disk, path: string): Promise<Versioned | undefin
   try {
     const { version } = await $.fs.stat(path)
     if (version === undefined) {
-      throw new Error(`读不到文件版本：${path}`)
+      throw new Error(`${words().cause.noVersion}: ${path}`)
     }
 
     return { version, text: await $.fs.read(path) }
@@ -80,14 +83,14 @@ function stampOf(now: number): string {
 }
 
 async function keepOutsideCopy($: Disk, key: string, text: string): Promise<void> {
-  const base = `${await folderOf($, 'chains')}/${key}.外部修改-${stampOf(await $.clock.now())}`
+  const base = `${await folderOf($, 'chains')}/${key}.${words().outsideCopy}-${stampOf(await $.clock.now())}`
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const path = attempt === 1 ? `${base}.md` : `${base}-${attempt}.md`
     if ((await $.fs.write(path, text, { ifVersion: 0 })).isSet) {
       return
     }
   }
-  throw new Error('别处修改的那一份没能另存')
+  throw new Error(words().cause.outsideNotKept)
 }
 
 // Writes `text` over the version last seen. Where the file moved on since, the
@@ -106,16 +109,16 @@ async function writeKeepingBoth($: Disk, key: string, text: string, seen: number
     }
     if (outside !== undefined) {
       await keepOutsideCopy($, key, outside.text)
-      $.ui.toast('这个文件在别处被改过，那一份已另存')
+      $.ui.toast(words().outsideKept)
     }
     version = outside?.version ?? 0
   }
-  throw new Error(`文件一直在变，试了 ${MAX_ATTEMPTS} 次都没存上`)
+  throw new Error(words().cause.chainKeepsChanging(MAX_ATTEMPTS))
 }
 
 // One rolling copy of the text as it was before much of it went at once.
 export async function keepPrevious($: Disk, key: string, doc: ChainDocument): Promise<void> {
-  await $.fs.write(`${await folderOf($, 'chains')}/${key}.上一版.md`, serializeDocument(doc))
+  await $.fs.write(`${await folderOf($, 'chains')}/${key}.${words().previousCopy}.md`, serializeDocument(doc, language()))
 }
 
 // One write at a time, always of the newest text. A text that did not land is
@@ -136,14 +139,14 @@ export function createSaver(
 
   const fail = (error: unknown): void => {
     state = 'failed'
-    $.ui.log(`CCpoint 没有保存成功：${String(error)}`)
+    $.ui.log(`${words().log.save}${String(error)}`)
     retryTimer ??= $.clock.after(RETRY_MS, () => {
       retryTimer = undefined
       retry()
     })
     if (!isFailing) {
       isFailing = true
-      $.ui.toast('思维链没有保存成功，会自动重试')
+      $.ui.toast(words().savingFailed)
       onChange('failed')
     }
   }
@@ -162,7 +165,7 @@ export function createSaver(
     while (pending !== undefined) {
       const doc: ChainDocument = pending
       try {
-        standing = await writeKeepingBoth($, key, serializeDocument(doc), standing)
+        standing = await writeKeepingBoth($, key, serializeDocument(doc, language()), standing)
       } catch (error) {
         fail(error)
 
@@ -225,7 +228,7 @@ async function changeRecord(
       return next
     }
   }
-  throw new Error(`会话记录一直在变，试了 ${MAX_ATTEMPTS} 次都没写上：${key}`)
+  throw new Error(`${words().cause.recordKeepsChanging(MAX_ATTEMPTS)}: ${key}`)
 }
 
 export function updateRecord($: Disk, key: string, change: Change): Promise<AutoRecord | undefined> {
@@ -236,7 +239,7 @@ export async function ensureRecord($: Disk, key: string, folder: string, change:
   const create = async (): Promise<AutoRecord> => newRecord(key, folder, await $.clock.now())
   const record = await changeRecord($, key, change, create)
   if (record === undefined) {
-    throw new Error(`会话记录没有建成：${key}`)
+    throw new Error(`${words().cause.recordNotMade}: ${key}`)
   }
 
   return record
@@ -274,8 +277,12 @@ export async function listRecords(
   return { records, unreadable: read.length - records.length }
 }
 
-export async function loadShared($: Disk, name: 'board' | 'window' | 'turn'): Promise<Versioned | undefined> {
+export async function loadShared($: Disk, name: 'board' | 'window' | 'turn' | 'language'): Promise<Versioned | undefined> {
   return readVersioned($, `${await rootOf($)}/${name}.json`)
+}
+
+export async function saveLanguage($: Disk, text: string): Promise<void> {
+  await $.fs.write(`${await rootOf($)}/language.json`, text)
 }
 
 // True for one session alone, however many ask at the same moment: a write that

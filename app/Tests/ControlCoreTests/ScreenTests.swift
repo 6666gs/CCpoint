@@ -41,7 +41,7 @@ func omitsMissingFolder() {
     (47 * 3600, "47 小时前"), (48 * 3600, "2 天前"),
 ] as [(Double, String)])
 func tellsAge(seconds: Double, words: String) {
-    #expect(ageText(seconds) == words)
+    #expect(ageText(seconds, .zh) == words)
 }
 
 @Test("当前步骤")
@@ -91,7 +91,7 @@ func distrustsFutureBoards() {
 
 @Test("从来没有数据，或者没有会话，都说明白")
 func explainsEmptiness() {
-    let never = makeScreen(board: nil, followed: [:], now: now)
+    let never = makeScreen(board: nil, followed: [:], now: now, words: .zh)
     #expect(never.notice == "在 Claude 里打开任意一个会话，这里就会开始更新")
     #expect(never.updated == "还没有数据")
     #expect(never.sections.isEmpty && never.badge == 0)

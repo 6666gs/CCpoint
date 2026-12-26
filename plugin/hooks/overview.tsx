@@ -5,22 +5,19 @@ import {
   describeState, displayName, excerpt, firstLine, GROUPS, groupOf, sortForOverview,
 } from '../lib/record.ts'
 import type { AutoRecord, Group } from '../lib/record.ts'
+import { otherLanguage } from '../lib/language.ts'
+import type { Language } from '../lib/language.ts'
 import { openSession, sessionKey } from './host.ts'
+import { chooseLanguage, refreshLanguage } from './language.ts'
 import { OVERVIEW_ID, PANEL_ID } from './panes.ts'
 import { listRecords, loadDocument, updateRecord } from './storage.ts'
 import { noteFollowUp } from './tracking.ts'
+import { language, words } from './words.ts'
 
 const REFRESH_MS = 10_000
 // The rest is one press away in the overview.
 const OTHERS_SHOWN = 6
 const LINE_LENGTH = 80
-
-const GROUP_TITLES: Readonly<Record<Group, string>> = {
-  waiting: '等你处理',
-  followUp: '待跟进',
-  busy: '运行中',
-  other: '其他',
-}
 
 type Kit = Pick<Elements['desktop'], 'Box' | 'Button' | 'Text'>
 type Row = {
@@ -36,23 +33,43 @@ type Row = {
 type Overview = { readonly rows: readonly Row[]; readonly unreadable: number }
 
 let refresh: Timer | undefined
+// The language the open panes were last given their titles in.
+let titledIn: Language | undefined
 
 // Other sessions write their own records, so what is drawn of them goes stale
 // by itself: while either pane is open, it is drawn again every ten seconds.
 async function refreshIfOpen($: EngineInterface): Promise<void> {
   if ((await $.ui.panes()).some(pane => pane.id === OVERVIEW_ID || pane.id === PANEL_ID)) {
+    await refreshLanguage($)
+    await retitle($)
     $.ui.invalidate('ui.render')
   }
 }
 
+// The app draws a pane's title, not the plugin: opening a pane that is open
+// hands it a new one, and does nothing else.
+async function retitle($: EngineInterface): Promise<void> {
+  if (titledIn === language()) {
+    return
+  }
+  titledIn = language()
+  const titles: Readonly<Record<string, string | undefined>> = { [PANEL_ID]: words().chain, [OVERVIEW_ID]: words().overview }
+  for (const { id } of await $.ui.panes()) {
+    const title = titles[id]
+    if (title !== undefined) {
+      await $.ui.open({ id, title })
+    }
+  }
+}
+
 export async function openOverview($: EngineInterface): Promise<void> {
-  await $.ui.open({ id: OVERVIEW_ID, title: '总览', placement: 'full', focus: true, closeOnEscape: true })
+  await $.ui.open({ id: OVERVIEW_ID, title: words().overview, placement: 'full', focus: true, closeOnEscape: true })
 }
 
 async function rowOf($: EngineInterface, record: AutoRecord, here: string, now: number): Promise<Row> {
   const { why, chain } = await loadDocument($, record.key).then(
     loaded => loaded.doc,
-    () => ({ why: '（读不出这个会话的思维链文件）', chain: '' }),
+    () => ({ why: words().thisChainUnreadable, chain: '' }),
   )
   const step = currentStep(chain)
 
@@ -62,7 +79,7 @@ async function rowOf($: EngineInterface, record: AutoRecord, here: string, now: 
     name: displayName(record, why),
     why: excerpt(firstLine(why), LINE_LENGTH),
     step: step === undefined ? '' : `▶ ${excerpt(step.text, LINE_LENGTH)}`,
-    state: describeState(record, now),
+    state: describeState(record, now, words()),
     isHere: record.key === here,
     isDraft: record.isDraft === true,
   }
@@ -96,6 +113,11 @@ async function jumpTo($: EngineInterface, key: string): Promise<void> {
   await $.ui.close({ id: OVERVIEW_ID })
 }
 
+async function switchLanguage($: EngineInterface): Promise<void> {
+  await chooseLanguage($, otherLanguage(language()))
+  await retitle($)
+}
+
 function drawRow($: EngineInterface, kit: Kit, row: Row) {
   const { Box, Button, Text } = kit
 
@@ -104,17 +126,17 @@ function drawRow($: EngineInterface, kit: Kit, row: Row) {
       <Box flexDirection="column" flexGrow={1} flexShrink={1}>
         <Text weight="medium" wrap="truncate-end">{row.name}</Text>
         {row.step !== '' && <Text wrap="truncate-end">{row.step}</Text>}
-        {row.why !== '' && <Text dimColor wrap="truncate-end">{`为什么：${row.why}`}</Text>}
+        {row.why !== '' && <Text dimColor wrap="truncate-end">{`${words().whyIs}${row.why}`}</Text>}
         <Text dimColor size="footnote">{row.state}</Text>
       </Box>
       <Box flexDirection="row" flexShrink={0} alignItems="center" gap="sm">
         {row.group === 'followUp' && (
-          <Button key={`followed-${row.key}`} onPress={() => followRow($, row.key)}>已跟进</Button>
+          <Button key={`followed-${row.key}`} onPress={() => followRow($, row.key)}>{words().followedUp}</Button>
         )}
-        <Button key={`remove-${row.key}`} plain dimColor onPress={() => removeRow($, row.key)}>移出总览</Button>
-        {row.isHere && <Text dimColor>当前会话</Text>}
+        <Button key={`remove-${row.key}`} plain dimColor onPress={() => removeRow($, row.key)}>{words().remove}</Button>
+        {row.isHere && <Text dimColor>{words().thisSession}</Text>}
         {!row.isHere && !row.isDraft && (
-          <Button key={`open-${row.key}`} variant="primary" onPress={() => jumpTo($, row.key)}>打开会话</Button>
+          <Button key={`open-${row.key}`} variant="primary" onPress={() => jumpTo($, row.key)}>{words().openSession}</Button>
         )}
       </Box>
     </Box>
@@ -126,21 +148,24 @@ function drawGroup($: EngineInterface, kit: Kit, group: Group, rows: readonly Ro
 
   return (
     <Box key={`group-${group}`} flexDirection="column" gap="sm">
-      <Text bold>{GROUP_TITLES[group]}</Text>
+      <Text bold>{words().groups[group]}</Text>
       {rows.map(row => drawRow($, kit, row))}
     </Box>
   )
 }
 
 function drawOverview($: EngineInterface, kit: Kit, { rows, unreadable }: Overview) {
-  const { Box, Text } = kit
+  const { Box, Button, Text } = kit
   const groups = GROUPS.map(group => ({ group, rows: rows.filter(row => row.group === group) }))
 
   return (
     <Box flexDirection="column" gap="lg" padding="md">
-      {rows.length === 0 && <Text dimColor>还没有写过思维链。在任意会话里输入 /chain 开始。</Text>}
+      {rows.length === 0 && <Text dimColor>{words().nothingYet}</Text>}
       {groups.map(({ group, rows: own }) => own.length > 0 && drawGroup($, kit, group, own))}
-      {unreadable > 0 && <Text dimColor>{`有 ${unreadable} 个会话的记录读不出来`}</Text>}
+      {unreadable > 0 && <Text dimColor>{words().unreadable(unreadable)}</Text>}
+      <Box flexDirection="row">
+        <Button key="language" plain dimColor onPress={() => switchLanguage($)}>{words().otherLanguage}</Button>
+      </Box>
     </Box>
   )
 }
@@ -148,10 +173,10 @@ function drawOverview($: EngineInterface, kit: Kit, { rows, unreadable }: Overvi
 // What each other session is doing, at the foot of a session's own panel.
 function othersLine({ group, state }: Row): string {
   if (group === 'followUp') {
-    return `${GROUP_TITLES.followUp} · ${state}`
+    return `${words().groups.followUp} · ${state}`
   }
 
-  return group === 'other' ? state : GROUP_TITLES[group]
+  return group === 'other' ? state : words().groups[group]
 }
 
 function drawOther($: EngineInterface, kit: Kit, row: Row) {
@@ -174,19 +199,20 @@ export async function drawOthers($: EngineInterface, kit: Kit) {
 
   return (
     <Box flexDirection="column" gap="sm">
-      {others.length > 0 && <Text bold>其他会话</Text>}
+      {others.length > 0 && <Text bold>{words().otherSessions}</Text>}
       {others.slice(0, OTHERS_SHOWN).map(row => drawOther($, kit, row))}
       <Button key="overview" plain dimColor onPress={() => openOverview($)}>
-        {hidden > 0 ? `总览（还有 ${hidden} 个）` : '总览'}
+        {hidden > 0 ? words().moreSessions(hidden) : words().overview}
       </Button>
     </Box>
   )
 }
 
 export async function startOverview($: EngineInterface): Promise<void> {
+  titledIn = language()
   refresh?.cancel()
   refresh = $.clock.every(REFRESH_MS, () => void refreshIfOpen($))
-  await $.command.register({ name: 'chains', description: '总览所有写过思维链的会话', immediate: true })
+  await $.command.register({ name: 'chains', description: words().chainsCommand, immediate: true })
 }
 
 export function registerOverview(on: On): void {
@@ -197,10 +223,11 @@ export function registerOverview(on: On): void {
   })
 
   on('ui.render', { component: 'Pane', requestId: OVERVIEW_ID }, async ($, e) => {
+    await refreshLanguage($)
     if (e.surface === 'mobile') {
       const { Text } = $.ui.resolve(e)
 
-      return <Text dimColor>思维链只在电脑上显示</Text>
+      return <Text dimColor>{words().onlyOnComputer}</Text>
     }
 
     return drawOverview($, $.ui.resolve(e), await loadOverview($))

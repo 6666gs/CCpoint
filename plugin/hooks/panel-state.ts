@@ -7,6 +7,7 @@ import { sessionKey } from './host.ts'
 import { createSaver, keepPrevious, listRecords, loadDocument, updateRecord } from './storage.ts'
 import type { Saver } from './storage.ts'
 import { noteChainEdited, notePanel } from './tracking.ts'
+import { words } from './words.ts'
 
 // This session's panel: the text as last typed, whether it is being edited,
 // and the saver that carries it to disk. The file is the record; this only
@@ -116,7 +117,7 @@ export function typeInto($: EngineInterface, field: keyof ChainDocument, value: 
   const next: Panel = { ...before, doc: { ...before.doc, [field]: value } }
   if (before.doc[field].length - value.length >= MUCH_TEXT) {
     void keepPrevious($, before.key, before.doc).catch((error: unknown) =>
-      $.ui.log(`CCpoint 没能留下上一版：${String(error)}`),
+      $.ui.log(`${words().log.previousCopy}${String(error)}`),
     )
   }
   replacePanel(next)
@@ -181,7 +182,7 @@ export async function rememberClose($: EngineInterface, closedBy: string): Promi
     return
   }
   if (panel?.saver.state() === 'failed') {
-    $.ui.toast('思维链还有内容没存上，正在重试，先别退出 Claude')
+    $.ui.toast(words().stillSaving)
   }
   await notePanel($, await sessionKey($), false)
 }
@@ -239,5 +240,5 @@ export async function fillStep($: EngineInterface, index: number, surface: Rende
     return
   }
   const { isCopied } = await $.ui.copy({ text, surface })
-  $.ui.toast(isCopied ? '已复制，请粘贴到输入框' : '没能填进输入框，也没能复制')
+  $.ui.toast(isCopied ? words().copied : words().notFilled)
 }

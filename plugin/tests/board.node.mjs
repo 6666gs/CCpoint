@@ -4,6 +4,7 @@ import { test } from 'node:test'
 
 import { buildBoard, lagOf, parseBoard, parseSessions, parseWindow, serializeBoard } from '../lib/board.ts'
 import { newRecord } from '../lib/record.ts'
+import { WORDS } from '../lib/words.ts'
 
 const NOW = Date.UTC(2026, 11, 22, 12)
 const MINUTE = 60_000
@@ -14,8 +15,8 @@ const session = (key, fields = {}) => ({
 })
 const record = (key, fields = {}) => ({ ...newRecord(key, '记录夹', NOW - DAY), ...fields })
 const turn = (endedAt, fields = {}) => ({ answer: '跑好了', reason: 'answer', endedAt, ...fields })
-const board = ({ sessions, records = [], docs = [], followed = {}, previous = [] }) =>
-  buildBoard({ sessions, records, docs: new Map(docs), followed, previous, now: NOW })
+const board = ({ sessions, records = [], docs = [], followed = {}, previous = [], words = WORDS.zh }) =>
+  buildBoard({ sessions, records, docs: new Map(docs), followed, previous, now: NOW, words })
 const only = input => {
   const { rows } = board(input)
   assert.equal(rows.length, 1)
@@ -272,4 +273,13 @@ test('各会话错开检查：同一个会话每次一样，都在一秒以内�
   assert.deepEqual(keys.map(lagOf), lags)
   assert.ok(lags.every(lag => Number.isInteger(lag) && lag >= 0 && lag < 1_000))
   assert.ok(new Set(lags).size > 150)
+})
+
+test('英文界面：状态用英文；桌面版这次没说、沿用上次的，也换成英文', () => {
+  const words = WORDS.en
+  assert.equal(only({ sessions: [session('local_1', { state: 'needs_input' })], words }).state, 'Waiting for your approval or answer')
+  assert.equal(only({ sessions: [session('local_1', { state: 'unread' })], words }).state, 'New result, not seen yet')
+  const waiting = only({ sessions: [session('local_1', { state: 'needs_input' })] })
+  const carried = only({ sessions: [session('local_1', { state: undefined })], previous: [waiting], words })
+  assert.equal(carried.state, 'Waiting for your approval or answer')
 })

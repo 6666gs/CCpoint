@@ -15,6 +15,6 @@ func row(
     )
 }
 
-func screen(_ rows: [Row], followed: [String: Date] = [:], updated ago: TimeInterval = 3) -> Screen {
-    makeScreen(board: Board(updatedAt: now - ago, rows: rows), followed: followed, now: now)
+func screen(_ rows: [Row], followed: [String: Date] = [:], updated ago: TimeInterval = 3, words: Words = .zh) -> Screen {
+    makeScreen(board: Board(updatedAt: now - ago, rows: rows), followed: followed, now: now, words: words)
 }

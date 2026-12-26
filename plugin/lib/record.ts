@@ -1,3 +1,5 @@
+import type { Words } from './words.ts'
+
 // What the plugin itself notes about a session, apart from the person's file.
 
 const REASONS = ['answer', 'aborted', 'refusal', 'error'] as const
@@ -167,45 +169,48 @@ export function displayName(record: AutoRecord, why: string): string {
   return reason === '' ? record.folder : `${record.folder} · ${reason}`
 }
 
-export const TURN_WORDS: Readonly<Record<LastTurn['reason'], string>> = {
-  answer: '本轮已结束',
-  aborted: '被中断',
-  refusal: '出错',
-  error: '出错',
+export function turnText(reason: LastTurn['reason'], { state }: Words): string {
+  if (reason === 'answer') {
+    return state.ended
+  }
+
+  return reason === 'aborted' ? state.interrupted : state.error
 }
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
 const DAY_MS = 24 * HOUR_MS
 
-export function agoText(elapsed: number): string {
+export function agoText(elapsed: number, words: Words): string {
   if (elapsed < MINUTE_MS) {
-    return '刚刚'
+    return words.justNow
   }
   if (elapsed < HOUR_MS) {
-    return `${Math.floor(elapsed / MINUTE_MS)} 分钟前`
+    return words.minutesAgo(Math.floor(elapsed / MINUTE_MS))
   }
 
-  return elapsed < 2 * DAY_MS ? `${Math.floor(elapsed / HOUR_MS)} 小时前` : `${Math.floor(elapsed / DAY_MS)} 天前`
+  return elapsed < 2 * DAY_MS
+    ? words.hoursAgo(Math.floor(elapsed / HOUR_MS))
+    : words.daysAgo(Math.floor(elapsed / DAY_MS))
 }
 
 // A background command can outlive the turn that started it, so a turn that
 // ended is said to have ended, never that the work is finished.
-export function describeState(record: AutoRecord, now: number): string {
+export function describeState(record: AutoRecord, now: number, words: Words): string {
   if (isStale(record, now)) {
-    return '状态未知'
+    return words.state.unknown
   }
   if (record.status !== 'idle') {
-    return record.status === 'waiting' ? 'Claude 在等你批准或回答' : '正在运行'
+    return record.status === 'waiting' ? words.claudeWaits : words.running
   }
   if (record.isDraft === true) {
-    return '还没发出第一条消息'
+    return words.nothingSent
   }
   if (record.lastTurn === undefined) {
-    return '还没有结果'
+    return words.noResult
   }
 
-  return `${TURN_WORDS[record.lastTurn.reason]} · ${agoText(now - record.lastTurn.endedAt)}`
+  return `${turnText(record.lastTurn.reason, words)} · ${agoText(now - record.lastTurn.endedAt, words)}`
 }
 
 export type PanelStatus = { readonly label: string; readonly detail: string; readonly needsFollowUp: boolean }
@@ -218,22 +223,23 @@ function clockTime(at: number): string {
 
 // The session's own panel, which is not drawn again every minute: it gives the
 // time of day, where the overview says how long ago.
-export function panelStatus(record: AutoRecord, now: number): PanelStatus {
+export function panelStatus(record: AutoRecord, now: number, words: Words): PanelStatus {
   const group = groupOf(record, now)
   if (group === 'waiting') {
-    return { label: '等你处理', detail: describeState(record, now), needsFollowUp: false }
+    return { label: words.groups.waiting, detail: describeState(record, now, words), needsFollowUp: false }
   }
   if (group === 'busy') {
-    return { label: '运行中', detail: '', needsFollowUp: false }
+    return { label: words.groups.busy, detail: '', needsFollowUp: false }
   }
   const needsFollowUp = group === 'followUp'
+  const label = needsFollowUp ? words.groups.followUp : words.state.followedUp
   if (isStale(record, now)) {
-    return { label: needsFollowUp ? '待跟进' : '已跟进', detail: '状态未知', needsFollowUp }
+    return { label, detail: words.state.unknown, needsFollowUp }
   }
   if (record.lastTurn === undefined) {
-    return { label: '还没有结果', detail: '', needsFollowUp: false }
+    return { label: words.noResult, detail: '', needsFollowUp: false }
   }
-  const detail = `${TURN_WORDS[record.lastTurn.reason]} ${clockTime(record.lastTurn.endedAt)}`
+  const detail = `${turnText(record.lastTurn.reason, words)} ${clockTime(record.lastTurn.endedAt)}`
 
-  return { label: needsFollowUp ? '待跟进' : '已跟进', detail, needsFollowUp }
+  return { label, detail, needsFollowUp }
 }
