@@ -1,5 +1,8 @@
 .DS_Store
+node_modules/
+.worktrees/
 plugin/.claude-plugin/types/
 probe/
 .superpowers/
 app/.build/
+*.profraw

@@ -2,5 +2,8 @@
   "name": "ccpoint",
   "private": true,
   "type": "module",
+  "license": "MIT",
+  "repository": "github:6666gs/CCpoint",
+  "engines": { "node": ">=22.18" },
   "scripts": { "check": "scripts/check.sh" }
 }

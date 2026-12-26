@@ -40,7 +40,14 @@ struct Snapshot {
         guard let view = panel.contentView else { return }
         view.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date() + 0.3)
-        guard let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        // Twice the pixels, sharp on any screen, whatever the one in use has.
+        let size = view.bounds.size
+        guard let picture = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return }
+        picture.size = size
         view.cacheDisplay(in: view.bounds, to: picture)
         try? picture.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
     }

@@ -5,20 +5,55 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+oldest_first() { sort -t. -k1,1n -k2,2n -k3,3n; }
+
+# The newest Claude Code on this computer, as "version<tab>path". The desktop
+# app keeps its own in a folder that moves as the app updates, and the one on
+# PATH can be older. CCPOINT_CLAUDE names one to use instead.
+find_claude() {
+  app="$HOME/Library/Application Support/Claude"
+  for found in "${CCPOINT_CLAUDE:-}" \
+    "$app"/claude-code-fixed/*/claude.app/Contents/MacOS/claude \
+    "$app"/claude-code/*/claude.app/Contents/MacOS/claude \
+    "$app"/claude-code/*/*/claude.app/Contents/MacOS/claude \
+    "$(command -v claude || true)"; do
+    if [ -x "$found" ]; then
+      printf '%s\t%s\n' "$("$found" --version 2>/dev/null | cut -d' ' -f1)" "$found"
+    fi
+    if [ -n "${CCPOINT_CLAUDE:-}" ]; then break; fi
+  done | oldest_first | tail -n 1
+}
+
 check_plugin() {
-  # The Claude Code inside the desktop app: the one on PATH can be older.
-  CLAUDE="${CCPOINT_CLAUDE:-$HOME/Library/Application Support/Claude/claude-code-fixed/a/claude.app/Contents/MacOS/claude}"
-  [ -x "$CLAUDE" ] || { echo "找不到桌面版内置的 Claude Code：$CLAUDE" >&2; exit 1; }
+  if [ -n "${CCPOINT_CLAUDE:-}" ] && [ ! -x "$CCPOINT_CLAUDE" ]; then
+    echo "CCPOINT_CLAUDE 指定的文件不存在或不能运行：$CCPOINT_CLAUDE" >&2
+    exit 1
+  fi
+  found=$(find_claude)
+  CLAUDE=$(printf '%s' "$found" | cut -f2)
+  version=$(printf '%s' "$found" | cut -f1)
+  [ -n "$CLAUDE" ] || { echo '找不到 Claude Code：请安装 Claude 桌面版，或用 CCPOINT_CLAUDE 指定它的路径' >&2; exit 1; }
+  needed=$(sed -n 's/.*"claude-code": *">=\([0-9.]*\)".*/\1/p' plugin/.claude-plugin/plugin.json)
+  if [ "$(printf '%s\n%s\n' "$needed" "$version" | oldest_first | head -n 1)" != "$needed" ]; then
+    echo "Claude Code $version 太旧，需要 $needed 或更新的版本：$CLAUDE" >&2
+    exit 1
+  fi
+  echo "== 用 Claude Code $version"
 
   echo '== 检查插件格式和类型'
-  report=$("$CLAUDE" plugin validate plugin 2>&1) || { echo "$report"; exit 1; }
-  if echo "$report" | grep -E 'error TS[0-9]+'; then exit 1; fi
+  for part in . plugin; do
+    report=$("$CLAUDE" plugin validate --strict "$part" 2>&1) || { echo "$report"; exit 1; }
+    if echo "$report" | grep -E 'error TS[0-9]+'; then exit 1; fi
+  done
 
   echo '== 插件测试'
   "$CLAUDE" plugin test plugin
 }
 
 check_node() {
+  # Older ones cannot run TypeScript files as they are.
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 18) ? 0 : 1)' 2>/dev/null ||
+    { echo '需要 Node.js 22.18 或更新的版本' >&2; exit 1; }
   echo '== 纯函数测试'
   node --test --experimental-test-coverage --test-coverage-include='plugin/lib/**' --test-coverage-include='plugin/hooks/{storage,host}.ts' \
     --test-coverage-lines=90 --test-coverage-branches=90 --test-coverage-functions=90 \
