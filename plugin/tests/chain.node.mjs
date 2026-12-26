@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { currentStep, markDone, markFirst, parseChain, setCurrent, stepPrompt } from '../lib/chain.ts'
+import { appendStep, currentStep, isFolded, markDone, markFirst, parseChain, setCurrent, stepPrompt, toggleFold } from '../lib/chain.ts'
 
 const RAW = '✓ 先扫参数\n▶ 看效率\n  高于预期 → 做公差分析\n  低于预期 → 换结构\n整理成图'
 
@@ -87,4 +87,43 @@ test('已经有符号，或者没有步骤时，不动文字', () => {
   for (const raw of ['✓ 一\n二', '一\n▶ 二', '', '\n']) {
     assert.equal(markFirst(raw), raw)
   }
+})
+
+const NOTED = '一\n  甲\n二\n  乙'
+
+test('收起一步的子条目，再点一次又显示；别的步骤不受影响', () => {
+  const steps = parseChain(NOTED)
+  const folded = toggleFold(steps, [], steps[0])
+  assert.deepEqual(steps.map(step => isFolded(step, folded)), [true, false])
+  assert.deepEqual(toggleFold(steps, folded, steps[0]), [])
+})
+
+test('步骤换了位置、改了符号，收起的还是那一步', () => {
+  const steps = parseChain(NOTED)
+  const folded = toggleFold(steps, [], steps[1])
+  const moved = parseChain('▶ 二\n  乙\n新的\n✓ 一\n  甲')
+  assert.deepEqual(moved.map(step => isFolded(step, folded)), [true, false, false])
+})
+
+test('收起的内容改过以后重新显示，旧的不再留着', () => {
+  const steps = parseChain(NOTED)
+  const folded = toggleFold(steps, [], steps[0])
+  const edited = parseChain('一\n  甲\n  新加的\n二\n  乙')
+  assert.equal(isFolded(edited[0], folded), false)
+  assert.deepEqual(toggleFold(edited, folded, edited[1]), ['二\n乙'])
+})
+
+test('加一步：接在最后，原来的文字一个不动', () => {
+  assert.equal(appendStep(RAW, '写文章'), `${RAW}\n写文章`)
+  assert.equal(appendStep('一\n  甲\n\n', '二'), '一\n  甲\n\n二')
+  assert.equal(appendStep('', '一'), '一')
+})
+
+test('加一步：开头打了空格也算新的一步；多行时后面的缩进行归它', () => {
+  const steps = parseChain(appendStep('一', '\u3000二\n  乙\n'))
+  assert.deepEqual(steps.map(step => [step.text, step.notes]), [['一', []], ['二', ['乙']]])
+})
+
+test('加一步：只有空白时不动文字', () => {
+  assert.equal(appendStep('一', ' \n\u3000'), '一')
 })

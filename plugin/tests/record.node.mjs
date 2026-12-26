@@ -53,7 +53,7 @@ test('排序：先按组，组内最近的在前，移出的不出现，不改�
 })
 
 test('记录存盘再读回不变', () => {
-  const record = make({ title: '题', lastTurn: turn(3), followedUpAt: 4 })
+  const record = make({ title: '题', lastTurn: turn(3), followedUpAt: 4, folded: ['一\n甲'] })
   assert.deepEqual(parseRecord(JSON.stringify(record)), record)
 })
 
@@ -67,6 +67,8 @@ test('损坏或字段不对的记录读不出来', () => {
     JSON.stringify(make({ lastTurn: { answer: '', reason: 'x', endedAt: 1 } })),
     JSON.stringify(make({ title: 5 })),
     JSON.stringify(make({ followedUpAt: 'x' })),
+    JSON.stringify(make({ folded: '一' })),
+    JSON.stringify(make({ folded: [1] })),
   ]) {
     assert.equal(parseRecord(raw), undefined, raw)
   }

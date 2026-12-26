@@ -48,23 +48,38 @@ export async function noteFollowUp($: EngineInterface, key: string): Promise<voi
   await inOrder($, () => updateRecord($, key, record => ({ ...record, followedUpAt: now })))
 }
 
+// For a session with a chain: where its record is missing, it is made first,
+// from what is going on now.
+async function changeOrMake($: EngineInterface, key: string, change: Change): Promise<void> {
+  if ((await updateRecord($, key, change)) === undefined) {
+    const isDraft = await isUnsent($)
+    await ensureRecord($, key, await folderName($), record => change({ ...record, ...live, isDraft }))
+    void noteTitle($)
+  }
+}
+
 // The person wrote in the chain: that follows up on the last turn, puts a
 // session taken out of the overview back in, and makes its record the first
 // time there is something to keep.
 export async function noteChainEdited($: EngineInterface, key: string, doc: ChainDocument): Promise<void> {
   const now = await $.clock.now()
   const edited: Change = record => ({ ...record, followedUpAt: now, isRemoved: false })
-  await inOrder($, async () => {
-    if ((await updateRecord($, key, edited)) === undefined && !isEmptyDocument(doc)) {
-      const isDraft = await isUnsent($)
-      await ensureRecord($, key, await folderName($), record => edited({ ...record, ...live, isDraft }))
-      void noteTitle($)
-    }
-  })
+  await inOrder($, () =>
+    isEmptyDocument(doc) ? updateRecord($, key, edited) : changeOrMake($, key, edited),
+  )
 }
 
 export function notePanel($: EngineInterface, key: string, isPaneOpen: boolean): Promise<void> {
   return inOrder($, () => updateRecord($, key, record => ({ ...record, isPaneOpen })))
+}
+
+// How the panel is looked at, not what is in it: this follows up on nothing.
+export function noteFolded(
+  $: EngineInterface,
+  key: string,
+  change: (folded: readonly string[]) => readonly string[],
+): Promise<void> {
+  return inOrder($, () => changeOrMake($, key, record => ({ ...record, folded: change(record.folded ?? []) })))
 }
 
 async function beat($: EngineInterface): Promise<void> {

@@ -23,6 +23,8 @@ export type AutoRecord = {
   // Written before the session's first message. The app throws such a session
   // away once the person leaves it, and the chain would go with it.
   readonly isDraft?: boolean
+  // The steps whose indented lines are put away in the panel; see isFolded.
+  readonly folded?: readonly string[]
 }
 
 export type Group = 'waiting' | 'followUp' | 'busy' | 'other'
@@ -51,6 +53,8 @@ const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const isOptional = (value: unknown, type: 'string' | 'number' | 'boolean'): boolean =>
   value === undefined || typeof value === type
+const isTexts = (value: unknown): boolean =>
+  Array.isArray(value) && value.every(item => typeof item === 'string')
 const isOneOf = (value: unknown, allowed: readonly string[]): boolean =>
   typeof value === 'string' && allowed.includes(value)
 
@@ -73,6 +77,7 @@ function isRecord(value: unknown): value is AutoRecord {
     isOptional(value['title'], 'string') &&
     isOptional(value['followedUpAt'], 'number') &&
     isOptional(value['isDraft'], 'boolean') &&
+    (value['folded'] === undefined || isTexts(value['folded'])) &&
     (value['lastTurn'] === undefined || isLastTurn(value['lastTurn']))
   )
 }

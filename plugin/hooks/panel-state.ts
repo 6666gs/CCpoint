@@ -1,6 +1,6 @@
 import type { EngineInterface, RenderSurface } from 'claude-code'
 
-import { markDone, markFirst, parseChain, setCurrent, stepPrompt } from '../lib/chain.ts'
+import { appendStep, markDone, markFirst, parseChain, setCurrent, stepPrompt } from '../lib/chain.ts'
 import { isEmptyDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
 import { sessionKey } from './host.ts'
@@ -29,6 +29,9 @@ let noted: ChainDocument | undefined
 let notedAt: number | undefined
 // What the fields were last drawn with; see fieldValues.
 let shown: ChainDocument | undefined
+// The step being written below the chain, while its field is open: as typed so
+// far, and as the field was last drawn; see fieldValues.
+let adding: { readonly typed: string; readonly shown: string } | undefined
 
 export function resetPanel(): void {
   panel = undefined
@@ -36,6 +39,7 @@ export function resetPanel(): void {
   noted = undefined
   notedAt = undefined
   shown = undefined
+  adding = undefined
 }
 
 function replacePanel(next: Panel): void {
@@ -56,6 +60,15 @@ export function fieldValues(isFocused: boolean): ChainDocument | undefined {
   shown = isFocused ? (shown ?? panel?.doc) : panel?.doc
 
   return shown
+}
+
+// What to draw the field for a new step with; undefined while it is closed.
+export function addingValue(isFocused: boolean): string | undefined {
+  if (adding !== undefined && !isFocused) {
+    adding = { ...adding, shown: adding.typed }
+  }
+
+  return adding?.shown
 }
 
 // The panel as it should be drawn now. While nothing is being edited or waits
@@ -184,6 +197,27 @@ function changeChain($: EngineInterface, change: (raw: string) => string): void 
   replacePanel(next)
   void noteEdit($, next, true)
   redraw($)
+}
+
+export function openAdding($: EngineInterface): void {
+  adding = { typed: '', shown: '' }
+  redraw($)
+}
+
+export function typeAdding(typed: string): void {
+  adding = adding === undefined ? undefined : { ...adding, typed }
+}
+
+export function closeAdding($: EngineInterface): void {
+  adding = undefined
+  redraw($)
+}
+
+export function addStep($: EngineInterface, text: string): void {
+  closeAdding($)
+  if (text.trim() !== '') {
+    changeChain($, raw => markFirst(appendStep(raw, text)))
+  }
 }
 
 export function pickStep($: EngineInterface, index: number): void {

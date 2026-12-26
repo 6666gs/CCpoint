@@ -1,6 +1,6 @@
 import type { Elements, EngineInterface, On, RenderSurface } from 'claude-code'
 
-import { currentStep, parseChain } from '../lib/chain.ts'
+import { currentStep, isFolded, parseChain, toggleFold } from '../lib/chain.ts'
 import type { Step, StepMark } from '../lib/chain.ts'
 import { isEmptyDocument } from '../lib/document.ts'
 import type { ChainDocument } from '../lib/document.ts'
@@ -9,12 +9,13 @@ import type { AutoRecord, LastTurn } from '../lib/record.ts'
 import { sessionKey } from './host.ts'
 import { drawOthers } from './overview.tsx'
 import {
-  adoptDraft, currentPanel, fieldValues, fillStep, findDraft, finishStep, flushPanel, pickStep, rememberClose, resetPanel, setEditing, typeInto,
+  addingValue, addStep, adoptDraft, closeAdding, currentPanel, fieldValues, fillStep, findDraft, finishStep, flushPanel,
+  openAdding, pickStep, rememberClose, resetPanel, setEditing, typeAdding, typeInto,
 } from './panel-state.ts'
 import type { Draft, Panel } from './panel-state.ts'
 import { PANEL_ID } from './panes.ts'
 import { loadRecord } from './storage.ts'
-import { noteFollowUp, notePanel } from './tracking.ts'
+import { noteFolded, noteFollowUp, notePanel } from './tracking.ts'
 
 const TITLE = '思维链'
 
@@ -67,11 +68,30 @@ function drawDraft($: EngineInterface, kit: Kit, draft: Draft) {
 }
 
 // Moving the cursor is a convenience: where the app will not, nothing is lost.
-async function goToChain($: EngineInterface, why: string): Promise<void> {
+async function focusField($: EngineInterface, key: 'chain' | 'next'): Promise<void> {
+  const { deny } = await $.ui
+    .focus({ requestId: PANEL_ID, key })
+    .catch((error: unknown) => ({ deny: String(error) }))
+  if (deny !== undefined) {
+    $.ui.log(`CCpoint 没能把光标移到输入框（${key}）：${deny}`)
+  }
+}
+
+function goToChain($: EngineInterface, why: string): void {
   typeInto($, 'why', why)
-  await $.ui
-    .focus({ requestId: PANEL_ID, key: 'chain' })
-    .catch((error: unknown) => $.ui.log(`CCpoint 没能把光标移到下一栏：${String(error)}`))
+  void focusField($, 'chain')
+}
+
+// The button sits below a chain that can be much taller than the fields taking
+// its place: the cursor brings them into view.
+function startEditing($: EngineInterface): void {
+  setEditing($, true)
+  void focusField($, 'chain')
+}
+
+function startAdding($: EngineInterface): void {
+  openAdding($)
+  void focusField($, 'next')
 }
 
 function finishEditing($: EngineInterface, chain: string): void {
@@ -94,7 +114,7 @@ function drawEditor($: EngineInterface, kit: Kit, values: ChainDocument) {
         placeholder="为什么开这个会话？想要什么结果？"
         submitLabel="下一栏"
         onInput={value => typeInto($, 'why', value)}
-        onSubmit={value => void goToChain($, value)}
+        onSubmit={value => goToChain($, value)}
       />
       <Text bold>思维链</Text>
       <Input
@@ -119,10 +139,31 @@ function drawGlance(kit: Kit, { doc }: Panel) {
   return <Text wrap="truncate-end">{glance === '' ? '思维链' : glance}</Text>
 }
 
+async function toggleNotes($: EngineInterface, { key, doc }: Panel, step: Step): Promise<void> {
+  await noteFolded($, key, folded => toggleFold(parseChain(doc.chain), folded, step))
+  $.ui.invalidate('ui.render')
+}
+
+function drawNotes($: EngineInterface, kit: Kit, panel: Panel, step: Step, folded: readonly string[]) {
+  const { Box, Button, Text } = kit
+  const isAway = isFolded(step, folded)
+
+  return (
+    <Box flexDirection="column" gap="xs">
+      <Box flexDirection="row">
+        <Button key={`fold-${step.index}`} plain dimColor onPress={() => toggleNotes($, panel, step)}>
+          {isAway ? `▸ 展开 ${step.notes.length} 条子条目` : '▾ 收起子条目'}
+        </Button>
+      </Box>
+      {!isAway && step.notes.map(note => <Text dimColor maxLines={STEP_MAX_LINES}>{note}</Text>)}
+    </Box>
+  )
+}
+
 // The app keeps two things on one line however narrow the panel: a Button's bare
 // label, unless a Box inside makes it a card, and a Text of up to 24 characters
 // with no space in it, unless it has a maxLines.
-function drawStep($: EngineInterface, kit: Kit, surface: RenderSurface, step: Step) {
+function drawStep($: EngineInterface, kit: Kit, surface: RenderSurface, panel: Panel, step: Step, folded: readonly string[]) {
   const { Box, Button, Text } = kit
   const isCurrent = step.mark === 'current'
   const frame = isCurrent ? ({ borderStyle: 'round', borderColor: 'claude', padding: 'sm' } as const) : {}
@@ -136,7 +177,7 @@ function drawStep($: EngineInterface, kit: Kit, surface: RenderSurface, step: St
         <Button key={`step-${step.index}`} plain dimColor={step.mark === 'done'} onPress={() => pickStep($, step.index)}>
           <Box><Text maxLines={STEP_MAX_LINES}>{step.text === '' ? '（空）' : step.text}</Text></Box>
         </Button>
-        {step.notes.map(note => <Text dimColor maxLines={STEP_MAX_LINES}>{note}</Text>)}
+        {step.notes.length > 0 && drawNotes($, kit, panel, step, folded)}
         {isCurrent && (
           <Box flexDirection="row" gap="sm">
             <Button key="done" onPress={() => finishStep($, step.index)}>完成</Button>
@@ -148,8 +189,39 @@ function drawStep($: EngineInterface, kit: Kit, surface: RenderSurface, step: St
   )
 }
 
-function drawChain($: EngineInterface, kit: Kit, surface: RenderSurface, { doc }: Panel) {
-  const { Box, Button, Text } = kit
+// At the foot of the chain, where writing goes on. With no submitLabel, Enter
+// submits in the app too, and Shift+Enter starts a new line.
+function drawFoot($: EngineInterface, kit: Kit, next: string | undefined) {
+  const { Box, Button, Input } = kit
+  if (next === undefined) {
+    return (
+      <Box flexDirection="row" gap="sm">
+        <Button key="add" onPress={() => startAdding($)}>＋ 加一步</Button>
+        <Button key="edit" onPress={() => startEditing($)}>编辑</Button>
+      </Box>
+    )
+  }
+
+  return (
+    <Box flexDirection="column" gap="xs">
+      <Input
+        key="next"
+        rows={2}
+        value={next}
+        placeholder="下一步做什么？按 Enter 加上"
+        onInput={typeAdding}
+        onSubmit={value => addStep($, value)}
+      />
+      <Box flexDirection="row">
+        <Button key="cancel-add" plain dimColor onPress={() => closeAdding($)}>取消</Button>
+      </Box>
+    </Box>
+  )
+}
+
+function drawChain($: EngineInterface, kit: Kit, surface: RenderSurface, panel: Panel, folded: readonly string[], next: string | undefined) {
+  const { Box, Text } = kit
+  const { doc } = panel
   const steps = parseChain(doc.chain)
   const current = steps.find(step => step.mark === 'current')
 
@@ -157,15 +229,13 @@ function drawChain($: EngineInterface, kit: Kit, surface: RenderSurface, { doc }
     <Box flexDirection="column" gap="sm">
       <Text bold>为什么做</Text>
       <Text dimColor={doc.why.trim() === ''}>{doc.why.trim() === '' ? '（还没写）' : doc.why}</Text>
-      <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Box flexDirection="row" alignItems="center" gap="sm">
-          <Text bold>思维链</Text>
-          {current !== undefined && <Text dimColor>{`第 ${current.index + 1} 步，共 ${steps.length} 步`}</Text>}
-        </Box>
-        <Button key="edit" onPress={() => setEditing($, true)}>编辑</Button>
+      <Box flexDirection="row" alignItems="center" gap="sm">
+        <Text bold>思维链</Text>
+        {current !== undefined && <Text dimColor>{`第 ${current.index + 1} 步，共 ${steps.length} 步`}</Text>}
       </Box>
-      {steps.length === 0 ? <Text dimColor>（还没写）</Text> : steps.map(step => drawStep($, kit, surface, step))}
+      {steps.length === 0 ? <Text dimColor>（还没写）</Text> : steps.map(step => drawStep($, kit, surface, panel, step, folded))}
       {steps.length > 0 && current === undefined && <Text dimColor>点一步，标记现在走到哪</Text>}
+      {drawFoot($, kit, next)}
     </Box>
   )
 }
@@ -212,6 +282,10 @@ async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface, s
     return <Text color="error">读不出这个会话的思维链文件。文件没有被改动，请检查 ~/.claude/ccpoint 的权限。</Text>
   }
   if (seat.placement === 'widget') {
+    // No field is on screen here: the next one drawn starts from what was typed.
+    fieldValues(false)
+    addingValue(false)
+
     return drawGlance(kit, panel)
   }
   const record = await loadRecord($, panel.key).catch(() => undefined)
@@ -231,7 +305,7 @@ async function drawPanel($: EngineInterface, kit: Kit, surface: RenderSurface, s
       {panel.saver.state() === 'failed' && drawSaveFailure(kit, panel)}
       {panel.isEditing
         ? drawEditor($, kit, fieldValues(seat.isFocused) ?? panel.doc)
-        : drawChain($, kit, surface, panel)}
+        : drawChain($, kit, surface, panel, record?.folded ?? [], addingValue(seat.isFocused))}
       {record?.lastTurn !== undefined && drawResult($, kit, record.lastTurn, resultTitle)}
       {others}
     </Box>
