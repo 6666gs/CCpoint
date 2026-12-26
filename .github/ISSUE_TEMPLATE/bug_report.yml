@@ -1,0 +1,45 @@
+name: 出了问题 / Bug report
+description: 装不上、没反应，或者结果不对
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        中文、英文都可以。**请不要贴 `~/.claude/ccpoint/` 里的原文或带有会话内容的截图**，里面可能有你项目的内容。
+  - type: dropdown
+    id: part
+    attributes:
+      label: 哪一部分 / Which part
+      options:
+        - 安装 / Installing
+        - 会话面板或总览 / Panel or overview
+        - 总控窗口 / Control window
+        - 其他 / Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / What happened
+      description: 怎么操作的，本来以为会怎样，实际怎样。有报错请原样贴上。
+    validations:
+      required: true
+  - type: input
+    id: ccpoint
+    attributes:
+      label: CCpoint 版本 / CCpoint version
+      description: 在终端运行 `claude plugin list` 可以看到，不方便就留空
+      placeholder: 0.3.0
+  - type: input
+    id: claude
+    attributes:
+      label: Claude 桌面版的版本 / Claude desktop version
+      description: 菜单栏 Claude → 关于 Claude
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS 版本，Apple 芯片还是 Intel / macOS version and chip
+    validations:
+      required: true

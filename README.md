@@ -1,10 +1,100 @@
 # CCpoint
 
+[![CI](https://github.com/6666gs/CCpoint/actions/workflows/ci.yml/badge.svg)](https://github.com/6666gs/CCpoint/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+[English](README.en.md)
+
 同时让 Claude 跑好几个项目时，帮你记住每个会话是为了什么、走到哪一步、下一步怎么选。
 
-它是 Claude 桌面版（Code 标签页）的插件：每个重要会话旁边有一条可以随时改的思维链和最近一轮的结果，另有一个总览页跟进所有会话。
+- **插件**：装在 Claude 桌面版（Code 标签页）里。每个重要会话旁边有一条可以随时改的思维链和最近一轮的结果，另有一个总览页跟进所有会话。
+- **总控窗口**（可选）：一个常驻的 Mac 小窗口，不用进任何会话就能看到全部会话的情况，点一下跳过去。
 
-还有一个常驻的 Mac 小窗口“总控”，不用进任何会话就能看到全部会话的情况，点一下跳过去。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/control-dark.png">
+  <img src="docs/images/control-light.png" width="380" alt="总控窗口：会话分成等你处理、待跟进、运行中、最近四组，展开的一条显示为什么做、思维链和这轮结果">
+</picture>
+
+（图里是示例数据。）
+
+## 需要什么
+
+| | 插件 | 总控窗口 |
+|---|---|---|
+| 系统 | macOS | macOS 14 或更新（构建要 14.5 或更新） |
+| Claude | 桌面版，内置的 Claude Code 为 2.1.352 或更新 | 同左，并且要先装插件 |
+| 其他 | 无 | 苹果的命令行工具（Swift 6），不需要完整的 Xcode |
+
+- 界面只有中文。
+- **Windows 和 Linux 不支持**：存数据和跳转会话的方式只适用于 macOS。
+- 终端里的 Claude Code 也会加载这个插件，但只保证桌面版能正常用。
+- 插件和跳转依赖桌面版的早期接口，Claude 更新后有可能要跟着修。遇到问题请先看[常见问题](#常见问题)。
+
+## 安装
+
+### 1. 插件
+
+在 Claude 桌面版里：
+
+1. 点输入框旁边的 **＋**，选 **Plugins**，再选 **Add marketplace**，填 `6666gs/CCpoint`。
+2. 在列表里找到 **ccpoint**，点 **Add plugin**。
+3. 新开一个会话，输入 `/chain`，旁边出现思维链面板就装好了。
+
+也可以在终端里装，效果一样（终端里的 `claude` 太旧时，先运行 `claude update`）：
+
+```bash
+claude plugin install ccpoint --marketplace 6666gs/CCpoint
+```
+
+### 2. 总控窗口（可选）
+
+没装过苹果的命令行工具，先运行这一句，按提示装完：
+
+```bash
+xcode-select --install
+```
+
+下载代码，构建并装进个人的应用程序文件夹。第一次构建大约一分钟：
+
+```bash
+git clone https://github.com/6666gs/CCpoint.git
+```
+
+```bash
+CCpoint/scripts/build-app.sh --install
+```
+
+```bash
+open "$HOME/Applications/CCpoint 总控.app"
+```
+
+程序在你自己的电脑上构建，所以不会被 macOS 当成来路不明的软件拦下。
+
+### 更新
+
+插件（这里和下面的 `claude` 命令要在终端里用，没有的话先看[官方安装说明](https://code.claude.com/docs/en/setup)）：
+
+```bash
+claude plugin marketplace update ccpoint && claude plugin update ccpoint@ccpoint
+```
+
+总控窗口：先右键点菜单栏图标退出，再在代码文件夹里运行：
+
+```bash
+git pull && scripts/build-app.sh --install
+```
+
+### 停用和卸载
+
+插件，写好的思维链不受影响：
+
+```bash
+claude plugin uninstall ccpoint@ccpoint
+```
+
+总控窗口：右键点菜单栏图标，关掉开机启动并退出，再把“CCpoint 总控”拖到废纸篓。
+
+数据在 `~/.claude/ccpoint/`，确定不要了再自己删。
 
 ## 用法
 
@@ -66,7 +156,7 @@
 
 ## 数据
 
-都存在本机的 `~/.claude/ccpoint/`，不联网，也不会自动发给 Claude：
+都存在本机的 `~/.claude/ccpoint/`，不联网，也不会自动发给 Claude。除了读写这个文件夹，插件还会：读取每轮回复的原文（用来显示“本轮结果”）、向桌面版询问会话的名称和状态、在你点“填进输入框”时填写输入框（填不进去就复制到剪贴板）、在你点会话名时用系统的 `open` 跳过去。
 
 - `chains/`：你写的内容，每个会话一个 Markdown 文件，可以用任何编辑器打开。
 - `auto/`：插件自动记录的状态、收起了哪几步的子条目，和最近一轮回复的全文。
@@ -77,41 +167,38 @@
 - 在别处改了文件、面板里又同时在改：别处那一份另存为 `…外部修改-日期.md`。
 - 一次输入让文字少了很多：之前的内容留在 `…上一版.md`，只留最近一次。
 
-## 安装和停用
+## 常见问题
 
-安装插件，之后新打开的会话会自动加载。以后更新了插件文件，开着的会话会在空闲时自动换上新版：
+**输入 `/chain` 没反应，或者说没有这个命令**
 
-```bash
-ln -s /Users/x/python/CCpoint/plugin ~/.claude/skills/ccpoint
-```
+插件只在安装之后新开的会话里加载，先新开一个会话。还不行，就把 Claude 桌面版更新到最新：内置的 Claude Code 低于 2.1.352 时，插件不会加载。
 
-停用，思维链文件不受影响：
+**在终端里安装时报错，例如 `unknown option '--marketplace'`**
 
-```bash
-rm ~/.claude/skills/ccpoint
-```
+终端里的 `claude` 太旧，它和桌面版内置的不是同一个。运行 `claude update` 后重试，或者直接在桌面版里装。
 
-安装总控窗口：先构建，再放进个人的应用程序文件夹。
+**总控窗口一直提示“在 Claude 里打开任意一个会话”，或者写着“上次更新”**
 
-```bash
-scripts/build-app.sh
-```
+内容由会话里的插件提供。确认插件已经装好，再在 Claude 里点开任意一个会话，几秒内就会更新。
 
-```bash
-mkdir -p ~/Applications && ditto "app/.build/CCpoint 总控.app" "$HOME/Applications/CCpoint 总控.app"
-```
+**按 `⌥⌘X` 没反应**
 
-卸载时先右键菜单栏图标，关掉开机启动并退出，再把程序拖到废纸篓。
+被别的软件占用时，窗口顶部会提示。点菜单栏的清单图标一样能打开。
 
-## 开发
+**点会话名没有跳过去**
 
-```bash
-scripts/check.sh
-```
+跳转用的是 Claude 没有公开说明的链接，可能随版本变化。先从 Claude 侧边栏打开，并欢迎[提个 issue](https://github.com/6666gs/CCpoint/issues)。
 
-检查插件格式和类型，跑插件、纯函数和总控窗口的测试，要求逻辑覆盖率不低于 90%。也可以只跑一部分：`scripts/check.sh plugin`、`node` 或 `app`。
+**`build-app.sh` 说需要 Swift 6**
 
-- `plugin/`：插件。插件文件夹一改，正在用的会话就会换上新版，所以请在单独的 git worktree 里开发，检查通过后再合并。
-- `app/`：总控窗口（Swift）。调试版可以把窗口画成图片：`CCPOINT_HOME=<数据文件夹> CCpointControl --snapshot out.png`。
+在“系统设置 → 通用 → 软件更新”里更新命令行工具；装了 Xcode 的，更新到 16 或更新的版本。
+
+## 参与开发
+
+欢迎提 issue 和 PR。怎么在本机运行、测试，以及 fork 后要改哪些地方，见 [CONTRIBUTING.md](CONTRIBUTING.md)。每一版改了什么见 [CHANGELOG.md](CHANGELOG.md)，安全问题见 [SECURITY.md](SECURITY.md)。
 
 设计和计划在 `docs/superpowers/`，桌面版实测结果在 `docs/notes/probe-results.md`。
+
+## 许可证
+
+[MIT](LICENSE)。这是个人项目，和 Anthropic 没有关系。
